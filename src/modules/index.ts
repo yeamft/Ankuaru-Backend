@@ -12,6 +12,13 @@ import { createHealthRoutes } from "./health/index.js";
 import { createMarketplaceRoutes } from "./marketplace/index.js";
 import { createNotificationsRoutes } from "./notifications/index.js";
 import { createKycRoutes } from "./kyc/index.js";
+import { createTraceabilityRoutes } from "./traceability/index.js";
+import {
+  createChainAdminRoutes,
+  createChainRoutes,
+  createWalletRoutes,
+  type ChainRuntime,
+} from "./chain/index.js";
 
 export type ModuleContext = {
   database: Pool;
@@ -20,6 +27,10 @@ export type ModuleContext = {
   allowDemoAuth?: boolean;
   realtime?: RealtimeHub;
   heartbeatMs?: number;
+  /** Where the web app is served; lot QR codes link to <publicAppUrl>/trace/<code>. */
+  publicAppUrl?: string;
+  /** Blockchain clients; null or missing when the chain is not configured. */
+  chain?: ChainRuntime | null;
 };
 
 export type ApiModule = { path: string; router: Router };
@@ -30,16 +41,25 @@ export function createApiModules(context: ModuleContext): ApiModule[] {
   const realtime = context.realtime ?? new RealtimeHub();
   const access = createAccessControl(database);
   const guards = createGuards({ ...context, access });
+  const publicAppUrl = context.publicAppUrl ?? "http://localhost:8080";
+  const chain = { database, guards, auth: context.auth, runtime: context.chain ?? null, publicAppUrl };
 
   return [
     { path: "/api/auth", router: context.auth.router() },
+    { path: "/api/auth/wallet", router: createWalletRoutes(chain) },
     { path: "/api/health", router: createHealthRoutes(database, context.database) },
     { path: "/api/events", router: createEventsRoutes(realtime, guards, context) },
     { path: "/api/kyc", router: createKycRoutes(database, guards) },
     { path: "/api/content", router: createContentRoutes(database, guards) },
     { path: "/api/catalog", router: createCatalogRoutes(database, guards) },
+    { path: "/api/admin/chain", router: createChainAdminRoutes(chain) },
     { path: "/api/admin", router: createAdminRoutes(database, guards, access) },
     { path: "/api", router: createNotificationsRoutes(database, guards) },
     { path: "/api", router: createMarketplaceRoutes(database, guards) },
+    {
+      path: "/api",
+      router: createTraceabilityRoutes(database, guards, publicAppUrl),
+    },
+    { path: "/api", router: createChainRoutes(chain) },
   ];
 }

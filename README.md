@@ -247,9 +247,120 @@ GET/POST /api/content/admin/exchange-rates     Admin exchange-rate history
 GET    /api/admin/users             Accounts; ?q= (name or email), ?account_role=, ?status= (paged)
 POST   /api/admin/admins            Make a registered account an admin: {"email"} or {"user_id"}
 DELETE /api/admin/admins/:id        Remove an account's admin access
+POST   /api/lots                    Record a harvest at the farm gate (verified sellers): new cherry lot
+POST   /api/lots/combine            Combine lots in the same state into one: {"lot_ids", "batch_id"?}
+POST   /api/lots/:id/process        Process into the next state with reject, loss and by-products
+POST   /api/lots/:id/split          Split into lots whose masses add up exactly
+POST   /api/lots/:id/dispatch       Send to a receiver (custodian), optionally as a sale, with a transport pass
+POST   /api/movements/:id/receive   Confirm receipt with the measured weight (and seal check)
+POST   /api/lots/:id/transfer-ownership  Sell the title without moving the coffee
+POST   /api/lots/:id/close          FOB export (green only), domestic disposition or destruction
+POST   /api/lots/:id/recall         Recall a lot and everything made from it
+GET    /api/lots                    Lots the caller holds (?scope=custody) or owns (?scope=owned) (paged)
+GET    /api/lots/:id                Lot with events, parents, children, dispatches, issues, batches, integrity
+GET    /api/lots/:id/qr             QR code (SVG) linking to the public provenance page
+GET    /api/movements               Dispatches; ?direction=incoming|outgoing|carried&status=
+GET    /api/lot-issues              Discrepancies and flags the caller is party to; ?status=open|resolved
+POST   /api/lots/:id/issues         Flag a problem with a lot
+POST   /api/lot-issues/:id/resolve  Record a disposition (Resolved, Explained, Accepted, Unresolved, Escalated)
+POST   /api/batches                 Open a processing run or export shipment
+GET    /api/batches                 The caller's batches; ?status=open|closed
+GET    /api/batches/:id             Batch with its operations, lots in and out, and mass balance
+PATCH  /api/batches/:id             Change the facility or settings while open
+POST   /api/batches/:id/close       Record quality results and freeze the mass balance
+POST   /api/batches/:id/recall      Recall every lot the batch produced or shipped, and their descendants
+GET    /api/trace/:code             Public provenance: lineage to every farm gate, timeline, integrity
+GET    /api/trace/:code/verify      Live on-chain check of every lot in the lineage and every event hash
+GET    /api/chain                   Chain id and contract addresses (for wallets)
+GET    /api/escrows/:orderRef       An order's on-chain escrow and dispute state
+GET/DELETE /api/auth/wallet         The linked wallet and on-chain identity; unlink
+POST   /api/auth/wallet/nonce       A message to sign: {"address", "purpose": "link"|"sign_in"}
+POST   /api/auth/wallet/verify      {"nonce", "signature"}: link the wallet, or sign in with it
+GET    /api/admin/chain/status      Signer, gas balance, RPC and queue counts (chain.manage)
+GET    /api/admin/chain/jobs        On-chain job queue; ?status= (paged)
+POST   /api/admin/chain/jobs/:id/retry  Send a failed job again
 ```
 
 Errors are JSON: `{"error": "<code>", "message": "<text>"}`.
+
+### Traceability
+
+Coffee is traced by **lot**: a physical quantity in one processing state
+(`cherry`, `wet_parchment`, `dry_parchment`, `dried_cherry`, `green_washed`,
+`green_natural`). Lots are never edited in place. Every command is an
+*operation* that appends events; process, split and combine consume their input
+lots and create new ones, linked in `lot_lineage` with the mass that flowed.
+
+- **Mass balance**, in whole grams: process is input − reject − loss = output
+  (a loss needs a category, and by-products come out of the reject); split
+  children add up to the parent exactly; combine adds its inputs.
+- **Owner ≠ custodian.** Title moves by sale or `transfer-ownership`; custody
+  moves only when the receiver confirms a dispatch with the weight they
+  measured. A weight difference or broken seal raises a discrepancy issue for
+  the sender. A lot in transit is locked.
+- **Hash chain across lineage.** Each event stores the SHA-256 of its canonical
+  record, including the previous event of its lot, and, for a derived lot's
+  first event, the hashes of the input lots' events. Editing any event breaks
+  the chain on that lot and everything made from it; lot detail and the public
+  page report `integrity`. These hashes are what `CustodyTracker` attests.
+- **Recall** follows lineage downstream only and notifies everyone holding,
+  owning or receiving an affected lot. A recalled lot can only be destroyed.
+- **Offline capture.** Send a `client_event_id`; a resend returns the first
+  result with `"replayed": true` and status 200.
+- The public page shows business names only, never a farmer's personal name,
+  contract ids, prices or account ids.
+
+**Batches** are the operational record around lots, not a second identifier:
+one processing run at a facility, or one export shipment.
+
+| Kind | May record |
+| --- | --- |
+| `wet_milling` | process → `wet_parchment`, split, combine |
+| `drying` | process → `dry_parchment` or `dried_cherry`, split, combine |
+| `dry_milling` | process → green, split, combine |
+| `sorting_grading` | split, combine |
+| `export_shipment` | close with `fob_export` (buyer and container from the shipment) |
+
+Pass `batch_id` to those commands. Only the batch's operator records in it,
+and only while it is open. Every event of the operation carries `batch_id` and
+`batch_code` in its hashed details, so a lot's chain proves which run it went
+through. A batch keeps its settings (`parameters`); closing it records quality
+results (cup score, defects, screen size, moisture) and freezes its balance:
+lots that came in = lots that came out + reject + loss. Recalling a batch
+recalls what it produced or shipped, and their descendants. The public trace
+shows each processing step's run: facility, dates, settings and quality. The
+batch record itself is not anchored on-chain; only the lot events that cite it
+are.
+
+Set `PUBLIC_APP_URL` to the production web address before printing QR labels.
+
+### Blockchain
+
+Contracts live in `../contracts` (see its README). Configure the `CHAIN_*`
+settings in `.env.example` to turn the chain on.
+
+- **Outbox.** Every lot operation writes one `chain_jobs` row in the same
+  transaction. The worker (one instance at a time, by Postgres advisory lock)
+  sends a job only once every earlier job touching any of the same lots is
+  confirmed, so lineage reaches the chain in order. It checks the chain first,
+  so a resend after a crash never anchors twice. Failures back off from 30 s up
+  to 1 h; after 8 attempts the job is `failed` and later jobs on those lots wait
+  until staff retry it. Confirmed jobs set `lot_events.chain_status = 'anchored'`
+  and `chain_tx_hash`.
+- **On-chain identity.** Every account acts on-chain through a keyless managed
+  address derived from its id (`managed_address` in `GET /api/auth/wallet`). The
+  platform operator acts for managed addresses only. A linked self-custody wallet
+  is never managed, so the operator cannot move what it holds.
+- **Wallets.** `POST /api/auth/wallet/nonce` returns an EIP-4361 message valid for
+  10 minutes; `/verify` consumes it once. Smart-contract wallets (ERC-1271)
+  verify through the RPC. A wallet signs in only to an account it was linked to
+  from a signed-in session.
+- **Escrow.** Buyers fund `PaymentEscrow` from their own wallet with the order's
+  id `keccak256("ankuaru.order:" + orderRef)`; the backend reads the state.
+  Disputes are decided on-chain by arbitrators (`DisputeResolution`).
+- **Signer.** `CHAIN_SIGNER_PRIVATE_KEY` is for local and testnet use. In
+  production, pass a KMS-backed viem account to `createChainRuntime`. Keep the
+  operator funded with gas (`signer_balance` in the admin status).
 
 ### Pagination
 

@@ -41,6 +41,8 @@ export const notifications = pgTable("notifications", {
   listingId: text("listing_id").references(() => listings.id, { onDelete: "cascade" }),
   alertId: uuid("alert_id").references(() => listingAlerts.id, { onDelete: "set null" }),
   listingStatus: text("listing_status"),
+  /** The lot a lot_dispatched, lot_discrepancy or lot_recall notification is about. */
+  lotId: uuid("lot_id"),
   readAt: timestamp("read_at", { withTimezone: true }),
   createdAt: createdAt(),
 }, (table) => [index("notifications_account_idx").on(table.accountId, table.createdAt.desc(), table.id.desc())]);

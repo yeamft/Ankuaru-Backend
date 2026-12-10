@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { loadChainConfig, type ChainConfig } from "../modules/chain/config.js";
 
 export type AppConfig = {
   port: number;
@@ -24,6 +25,10 @@ export type AppConfig = {
   geezShortcodeId?: string;
   telegramBotToken?: string;
   telegramBotUsername?: string;
+  /** The web app's public address; batch QR codes link to <publicAppUrl>/trace/<code>. */
+  publicAppUrl: string;
+  /** Blockchain settings (CHAIN_*); null turns on-chain anchoring and verification off. */
+  chain: ChainConfig | null;
   /** Trust X-Forwarded-For from this many proxies; 0 trusts none. */
   trustProxy: number;
   /** Minutes between legacy-site syncs; 0 turns the sync off. */
@@ -75,6 +80,7 @@ const configSchema = z.object({
   geezShortcodeId: z.string().min(1).optional(),
   telegramBotToken: z.string().regex(/^\d+:[\w-]+$/).optional(),
   telegramBotUsername: z.string().regex(/^\w{5,32}$/).optional(),
+  publicAppUrl: z.string().url("PUBLIC_APP_URL must be a URL like https://ankuaru.com").default("http://localhost:8080"),
 });
 
 export function loadConfig(environment = process.env): AppConfig {
@@ -98,6 +104,7 @@ export function loadConfig(environment = process.env): AppConfig {
     geezShortcodeId: environment.GEEZ_SHORTCODE_ID,
     telegramBotToken: environment.TELEGRAM_BOT_TOKEN,
     telegramBotUsername: environment.TELEGRAM_BOT_USERNAME?.replace(/^@/, ""),
+    publicAppUrl: environment.PUBLIC_APP_URL || undefined,
   });
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
@@ -112,6 +119,7 @@ export function loadConfig(environment = process.env): AppConfig {
       traderSessionTtlSeconds: "TRADER_SESSION_TTL_SECONDS",
     };
     const environmentKey = ENV_KEYS[key] ?? key;
+    if (key === "publicAppUrl") throw new Error(issue?.message ?? "PUBLIC_APP_URL must be a URL");
     if (key === "telegramBotToken") throw new Error("TELEGRAM_BOT_TOKEN must be the token @BotFather gave, like 123456:ABC-…");
     if (key === "telegramBotUsername") throw new Error("TELEGRAM_BOT_USERNAME must be the bot's username, like ankuaru_bot");
     throw new Error(issue?.message.includes("required") ? issue.message : `${environmentKey} must be a positive integer`);
@@ -120,6 +128,7 @@ export function loadConfig(environment = process.env): AppConfig {
   return {
     ...parsed.data,
     trustProxy: lenientNumber(environment.TRUST_PROXY, 0),
+    chain: loadChainConfig(environment),
     legacySyncTime: legacySyncTime(environment.LEGACY_SYNC_TIME),
     exchangeRateSync: environment.EXCHANGE_RATE_SYNC === "off"
       ? null

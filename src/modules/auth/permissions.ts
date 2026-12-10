@@ -69,6 +69,16 @@ export const PERMISSION_CATALOG = {
     description: "Add, rename, reorder and retire the products traders can list.",
     group: "Platform",
   },
+  "traceability.manage": {
+    label: "Manage traceability",
+    description: "View any lot or batch, settle any lot issue, and recall lots and batches.",
+    group: "Marketplace",
+  },
+  "chain.manage": {
+    label: "Manage blockchain anchoring",
+    description: "See the on-chain job queue and signer, and retry failed transactions.",
+    group: "Platform",
+  },
   "settings.manage": {
     label: "Manage marketplace settings",
     description: "Change marketplace and notification settings.",
@@ -105,6 +115,8 @@ export const DEFAULT_GRANTS: Record<ConfigurableRole, readonly Permission[]> = {
     "content.manage",
     "users.manage",
     "catalog.manage",
+    "traceability.manage",
+    "chain.manage",
     "settings.manage",
   ],
 };

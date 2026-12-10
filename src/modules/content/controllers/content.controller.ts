@@ -6,6 +6,7 @@ import type { Guards } from "../../auth/index.js";
 import * as content from "../services/content.service.js";
 import type { PostKind } from "../schemas.js";
 import * as insights from "../services/insights.service.js";
+import * as comments from "../services/comments.service.js";
 
 type IdParam = Request<{ id: string }>;
 
@@ -100,6 +101,31 @@ export function createContentController(database: Database, guards: Guards) {
 
     async newsEvent(request: Request<{ id: string }>, response: Response) {
       response.status(202).json(await insights.recordNewsEvent(database, request.params.id, request.body ?? {}));
+    },
+
+    async newsComments(request: Request<{ id: string }>, response: Response) {
+      // Each reader sees which comments are theirs, so the list is never shared-cached.
+      response.set("Cache-Control", "no-store");
+      const session = await guards.getSession(request);
+      response.json(await comments.listComments(database, request.params.id, session?.userId ?? null));
+    },
+
+    async createNewsComment(request: Request<{ id: string }>, response: Response) {
+      const { userId } = await guards.requireSession(request, response);
+      response.status(201).json(await comments.createComment(database, request.params.id, userId, request.body ?? {}));
+    },
+
+    /** Authors remove their own comments; staff with content.manage remove any. */
+    async deleteNewsComment(request: Request<{ id: string }>, response: Response) {
+      const { userId } = await guards.requireSession(request, response);
+      const author = await comments.commentAuthor(database, request.params.id);
+      if (author === null) throw new ApiError(404, "comment_not_found", "The comment was not found.");
+      if (author === userId) {
+        response.json(await comments.deleteComment(database, request.params.id));
+        return;
+      }
+      const { adminId } = await guards.requirePermission(request, response, "content.manage");
+      response.json(await comments.deleteComment(database, request.params.id, adminId));
     },
 
     async publicResources(_request: Request, response: Response) {

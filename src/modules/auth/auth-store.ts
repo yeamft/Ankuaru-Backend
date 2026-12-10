@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { and, eq, gt, isNull, lte, sql } from "drizzle-orm";
 import type { Pool } from "pg";
 import { createDatabase, type Database } from "../../infrastructure/database/index.js";
-import { accounts, accountSessions, authRateLimits, legacyUsers, phoneOtpCodes, traders, userPreferences } from "../../infrastructure/database/schema.js";
+import { accounts, accountSessions, authRateLimits, legacyUsers, phoneOtpCodes, traders, userPreferences, walletNonces } from "../../infrastructure/database/schema.js";
 import { transaction, type DatabaseTransaction } from "../../infrastructure/database/transaction.js";
 import { isUniqueViolation } from "../../shared/db-errors.js";
 import { ApiError } from "../../shared/errors.js";
@@ -448,5 +448,6 @@ export class PostgresAuthStore implements AuthStore {
     await this.database.delete(accountSessions).where(lte(accountSessions.expiresAt, sql`now()`));
     await this.database.delete(authRateLimits).where(lte(authRateLimits.expiresAt, sql`now()`));
     await this.database.delete(phoneOtpCodes).where(lte(phoneOtpCodes.expiresAt, sql`now()`));
+    await this.database.delete(walletNonces).where(lte(walletNonces.expiresAt, sql`now()`));
   }
 }

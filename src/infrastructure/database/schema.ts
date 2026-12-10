@@ -6,3 +6,4 @@ export * from "./schema/admin.js";
 export * from "./schema/legacy.js";
 export * from "./schema/forex.js";
 export * from "./schema/notifications.js";
+export * from "./schema/traceability.js";

@@ -18,6 +18,9 @@ export function createContentRoutes(database: Database, guards: Guards): Router 
   router.get("/events", controller.publicEvents);
   router.get("/events/:id", controller.publicEventItem);
   router.post("/news/:id/events", controller.newsEvent);
+  router.get("/news/:id/comments", controller.newsComments);
+  router.post("/news/:id/comments", controller.createNewsComment);
+  router.delete("/comments/:id", controller.deleteNewsComment);
   router.get("/resources", controller.publicResources);
   router.get("/admin/posts", controller.posts);
   router.post("/admin/posts", controller.createPost);

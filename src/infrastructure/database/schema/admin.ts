@@ -102,6 +102,20 @@ export const newsPostEvents = pgTable("news_post_events", {
   index("news_post_events_post_idx").on(table.postId, table.kind, table.createdAt),
 ]);
 
+/** A reader's comment on a published story; `anonymous` hides the author's name. */
+export const newsPostComments = pgTable("news_post_comments", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  postId: uuid("post_id").notNull().references(() => newsPosts.id, { onDelete: "cascade" }),
+  traderId: text("trader_id").notNull().references(() => traders.id, { onDelete: "cascade" }),
+  body: text("body").notNull(),
+  anonymous: boolean("anonymous").notNull().default(false),
+  createdAt: createdAt(),
+}, (table) => [
+  check("news_post_comments_body_check", sql`char_length(${table.body}) between 2 and 2000`),
+  index("news_post_comments_post_idx").on(table.postId, table.createdAt),
+  index("news_post_comments_trader_idx").on(table.traderId, table.createdAt),
+]);
+
 /** A reference market price for one product, on one market and day. */
 export const marketPrices = pgTable("market_prices", {
   id: uuid("id").primaryKey().defaultRandom(),

@@ -6,6 +6,7 @@ import { RealtimeHub, listenForEvents } from "./infrastructure/realtime/index.js
 import { Authentication, PostgresAuthStore } from "./modules/auth/index.js";
 import { DEFAULT_EXCHANGE_RATE_URL, startExchangeRateSync } from "./modules/catalog/exchange-rate-sync.js";
 import { startLegacySync } from "./modules/legacy/sync.js";
+import { createChainRuntime, startChainWorker } from "./modules/chain/index.js";
 import { inquiryNotificationHandler } from "./modules/marketplace/index.js";
 import { notificationEventHandler } from "./modules/notifications/index.js";
 
@@ -52,6 +53,16 @@ const stopRateSync = rateSync
   : () => {};
 if (rateSync) console.log(`Daily NBE USD/ETB rate sync on (${rateSync.side})`);
 
+// Anchor lot events on-chain (CHAIN_*). Without a signer the API only verifies.
+const chain = config.chain ? createChainRuntime(config.chain) : null;
+const stopChainWorker = backgroundJobs && chain?.wallet
+  ? startChainWorker(pool, database, chain)
+  : () => {};
+if (chain) {
+  const signer = chain.wallet ? `signer ${chain.wallet.account.address}` : "verify-only, no signer";
+  console.log(`Blockchain on: chain ${chain.config.chainId} (${signer})`);
+}
+
 const realtime = new RealtimeHub();
 const stopListening = listenForEvents(
   { connectionString: config.databaseUrl },
@@ -69,6 +80,8 @@ const stopListening = listenForEvents(
 
 const app = createApp({
   database: pool,
+  publicAppUrl: config.publicAppUrl,
+  chain,
   auth: new Authentication(store, config.sessionTtlSeconds, {
     environment: config.environment,
     ...(config.phoneOtpSecret ? { secret: config.phoneOtpSecret } : {}),
@@ -101,6 +114,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
     clearInterval(cleanup);
     stopLegacySync();
     stopRateSync();
+    stopChainWorker();
     server.close(() => {
       void Promise.all([stopListening(), pool.end()]).then(
         () => process.exit(0),

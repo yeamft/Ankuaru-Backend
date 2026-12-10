@@ -31,6 +31,9 @@ export const accounts = pgTable("accounts", {
   pinHash: text("pin_hash"),
   /** Wrong PINs in a row; at the limit only an SMS-code sign-in works (and resets it). */
   pinFailedAttempts: integer("pin_failed_attempts").notNull().default(0),
+  /** A self-custody wallet, linked after the account signed a nonce with it (migration 033). */
+  walletAddress: text("wallet_address").unique(),
+  walletLinkedAt: timestamp("wallet_linked_at", { withTimezone: true }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (table) => [
@@ -97,4 +100,17 @@ export const userPreferences = pgTable("user_preferences", {
 }, (table) => [
   check("user_preferences_language_check", sql`${table.language} in ('en', 'am')`),
   check("user_preferences_currency_check", sql`${table.currency} in ('USD', 'ETB')`),
+]);
+
+/** One-time messages a wallet signs to link to an account or to sign in. */
+export const walletNonces = pgTable("wallet_nonces", {
+  nonce: text("nonce").primaryKey(),
+  purpose: text("purpose").notNull(),
+  address: text("address").notNull(),
+  accountId: text("account_id").references(() => accounts.id, { onDelete: "cascade" }),
+  message: text("message").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+}, (table) => [
+  check("wallet_nonces_purpose_check", sql`${table.purpose} in ('link', 'sign_in')`),
+  index("wallet_nonces_expiry_idx").on(table.expiresAt),
 ]);
