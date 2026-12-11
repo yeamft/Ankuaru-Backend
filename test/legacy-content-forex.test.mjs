@@ -266,3 +266,31 @@ test("forex is public, uses latest publication, updates corrections, and survive
   await syncBankForex(database, base, async () => Response.json(feed));
   assert.equal((await latestBankForex(database)).snapshot.rates[0].buying, 162);
 });
+
+test("forex exposes every quote and change publicly while history requires a session", async (t) => {
+  const publicBase = await fixture(t, context);
+  const empty = await fetch(`${publicBase}/api/catalog/forex/preview`);
+  assert.equal(empty.status, 200);
+  assert.equal((await empty.json()).snapshot, null);
+
+  const current = snapshot();
+  current.body = Object.fromEntries(["Alpha", "Beta", "Delta", "Gamma"].map((name, index) =>
+    [`${name} Bank`, { buyPrice: 160 + index, sellPrice: 165 + index }]));
+  const older = snapshot(2, "2026-09-24T09:00:00Z");
+  await syncBankForex(database, base, async () => Response.json({ data: [current, older] }));
+  const response = await fetch(`${publicBase}/api/catalog/forex/preview`);
+  assert.equal(response.status, 200);
+  const data = await response.json();
+  assert.equal(data.snapshot.rates.length, 4);
+  assert.equal(data.snapshot.rates[0].buying, 160);
+  assert.deepEqual(data.snapshot.rates[3], {
+    bank: "Gamma Bank", buying: 163, selling: 168,
+  });
+  assert.equal(data.previous.rates[0].buying, 160.81);
+  assert.equal(data.official, null);
+  const latest = await fetch(`${publicBase}/api/catalog/forex/latest`);
+  assert.equal(latest.status, 200);
+  assert.deepEqual((await latest.json()).snapshot.rates, data.snapshot.rates);
+  const history = await fetch(`${publicBase}/api/catalog/forex/history`);
+  assert.equal(history.status, 401);
+});

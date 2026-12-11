@@ -10,10 +10,13 @@ type IdParam = Request<{ id: string }>;
 
 export function createCatalogController(database: Database, guards: Guards) {
   return {
-    /** Exchange rates are for signed-in traders. */
-    async latestForex(request: Request, response: Response) {
-      await guards.requireSession(request, response);
-      response.set("Cache-Control", "private, max-age=60");
+    async previewForex(_request: Request, response: Response) {
+      response.set("Cache-Control", "public, max-age=60");
+      response.json(await latestBankForex(database));
+    },
+    /** All exchange rates and changes are public. */
+    async latestForex(_request: Request, response: Response) {
+      response.set("Cache-Control", "public, max-age=60");
       response.json(await latestBankForex(database));
     },
     /** `?days=` 1–366, default 365: one snapshot per calendar day, oldest first. */
