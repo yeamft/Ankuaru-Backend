@@ -10,19 +10,22 @@ type IdParam = Request<{ id: string }>;
 
 export function createCatalogController(database: Database, guards: Guards) {
   return {
-    async latestForex(_request: Request, response: Response) {
-      response.set("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
+    /** Exchange rates are for signed-in traders. */
+    async latestForex(request: Request, response: Response) {
+      await guards.requireSession(request, response);
+      response.set("Cache-Control", "private, max-age=60");
       response.json(await latestBankForex(database));
     },
     /** `?days=` 1–366, default 365: one snapshot per calendar day, oldest first. */
     async forexHistory(request: Request, response: Response) {
+      await guards.requireSession(request, response);
       // "all" (or no days) is the whole history; otherwise 1–3660 days back.
       const raw = request.query["days"];
       const requested = Number(raw);
       const days = raw === undefined || raw === "all" || !Number.isInteger(requested)
         ? null
         : Math.min(3660, Math.max(1, requested));
-      response.set("Cache-Control", "public, max-age=300, stale-while-revalidate=900");
+      response.set("Cache-Control", "private, max-age=300");
       response.json(await bankForexHistory(database, days));
     },
     async publicCatalog(_request: Request, response: Response) {

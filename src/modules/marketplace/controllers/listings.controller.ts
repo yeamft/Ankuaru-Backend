@@ -41,19 +41,43 @@ function listingFilters(request: Request): ListingFilters {
   return result.data;
 }
 
+/** Prices are for signed-in traders: visitors get each listing without one. */
+function withoutPrice<T extends Record<string, unknown>>(listing: T): T {
+  return { ...listing, price_amount: null, price_currency: null, price_hidden: true };
+}
+
 export function createListingsController(database: Database, guards: Guards) {
+  /**
+   * Whether the request comes from a signed-in trader (who may see prices). The
+   * answer differs per viewer, so shared caches keep visitors' and traders' copies apart.
+   */
+  async function seesPrices(request: Request, response: Response, maxAge: string) {
+    const signedIn = Boolean(await guards.getSession(request));
+    response.vary("Authorization");
+    response.set("Cache-Control", `${signedIn ? "private" : "public"}, ${maxAge}`);
+    return signedIn;
+  }
+
   return {
     async list(request: Request, response: Response) {
       const filters = listingFilters(request);
       const page = pageRequest(request, 2);
-      sendPage(response, await listLiveListings(database, filters, page), page);
+      const prices = await seesPrices(request, response, "max-age=0");
+      const rows = await listLiveListings(database, filters, page);
+      sendPage(response, prices ? rows : rows.map(withoutPrice), page);
     },
 
     /** The browse page: filtered, sorted and paged in the database, with counts. */
     async browse(request: Request, response: Response) {
       const query = parseBrowseQuery(request.query as Record<string, unknown>);
-      response.set("Cache-Control", "public, max-age=15, stale-while-revalidate=60");
-      response.json(await browseListings(database, query));
+      const prices = await seesPrices(request, response, "max-age=15, stale-while-revalidate=60");
+      if (!prices) {
+        // Filtering or sorting by price would reveal prices to visitors.
+        delete query.price_max;
+        if (query.sort === "price-asc" || query.sort === "price-desc") query.sort = "newest";
+      }
+      const result = await browseListings(database, query);
+      response.json(prices ? result : { ...result, items: result.items.map(withoutPrice) });
     },
 
     /** Which listings carry the "New" ribbon. */
@@ -70,9 +94,10 @@ export function createListingsController(database: Database, guards: Guards) {
 
     async detail(request: Request<{ listingId: string }>, response: Response) {
       const listing = await findLiveListing(database, request.params.listingId);
+      const prices = await seesPrices(request, response, "max-age=0");
       // Count the view; a failed count must not hide the listing.
       await recordListingView(database, request.params.listingId).catch(() => undefined);
-      response.json(listing);
+      response.json(prices || !listing ? listing : withoutPrice(listing));
     },
 
     async create(request: Request, response: Response) {
