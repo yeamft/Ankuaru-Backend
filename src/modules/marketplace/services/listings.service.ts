@@ -153,12 +153,38 @@ export async function listLiveListings(
     .limit(page.limit + 1);
 }
 
-/** Counts one open of a listing's public detail page. */
-export async function recordListingView(database: Database, listingId: string) {
-  await database
-    .update(listings)
-    .set({ views: sql`${listings.views} + 1` })
-    .where(eq(listings.id, listingId));
+/**
+ * Counts one open of a listing's public detail page and tells the owner. The
+ * owner's own visits are not counted. Each listing keeps one unread
+ * "listing_viewed" notification that later views update, so the bell shows the
+ * running total instead of one entry per view.
+ */
+export async function recordListingView(
+  database: Database,
+  listing: { id: string; owner_id: string; reference: string | null; product_name: string | null; product: string },
+  viewerId: string | null,
+) {
+  if (viewerId && viewerId === listing.owner_id) return;
+  const name = listing.product_name ?? listing.product;
+  const title = `Your ${name} listing was viewed`;
+  await database.execute(sql`
+    with counted as (
+      update listings set views = views + 1 where id = ${listing.id}
+      returning owner_id, views
+    ), upserted as (
+      insert into notifications (account_id, kind, title, body, listing_id)
+      select owner_id, 'listing_viewed', ${title},
+        ${listing.reference ? `${listing.reference} · ` : ""} || views || case when views = 1 then ' view' else ' views' end,
+        ${listing.id}
+      from counted
+      on conflict (account_id, listing_id) where kind = 'listing_viewed' and read_at is null
+      do update set title = excluded.title, body = excluded.body, created_at = now()
+      returning id, account_id
+    )
+    select pg_notify('ankuaru_events', json_build_object(
+      'id', 'evt_' || id, 'event_type', 'notification.created',
+      'recipient_user_id', account_id, 'notification_id', id, 'occurred_at', now()
+    )::text) from upserted`);
 }
 
 export async function findLiveListing(database: Database, listingId: string) {

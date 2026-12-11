@@ -51,8 +51,13 @@ export function createListingsController(database: Database, guards: Guards) {
    * Whether the request comes from a signed-in trader (who may see prices). The
    * answer differs per viewer, so shared caches keep visitors' and traders' copies apart.
    */
-  async function seesPrices(request: Request, response: Response, maxAge: string) {
-    const signedIn = Boolean(await guards.getSession(request));
+  async function seesPrices(
+    request: Request,
+    response: Response,
+    maxAge: string,
+    session?: Awaited<ReturnType<typeof guards.getSession>>,
+  ) {
+    const signedIn = Boolean(session === undefined ? await guards.getSession(request) : session);
     response.vary("Authorization");
     response.set("Cache-Control", `${signedIn ? "private" : "public"}, ${maxAge}`);
     return signedIn;
@@ -94,9 +99,12 @@ export function createListingsController(database: Database, guards: Guards) {
 
     async detail(request: Request<{ listingId: string }>, response: Response) {
       const listing = await findLiveListing(database, request.params.listingId);
-      const prices = await seesPrices(request, response, "max-age=0");
-      // Count the view; a failed count must not hide the listing.
-      await recordListingView(database, request.params.listingId).catch(() => undefined);
+      const session = await guards.getSession(request);
+      const prices = await seesPrices(request, response, "max-age=0", session);
+      // Count the view and tell the owner; a failure must not hide the listing.
+      if (listing) {
+        await recordListingView(database, listing, session?.userId ?? null).catch(() => undefined);
+      }
       response.json(prices || !listing ? listing : withoutPrice(listing));
     },
 
