@@ -100,7 +100,11 @@ const app = createApp({
   realtime,
   slowRequestMs: config.slowRequestMs,
   trustProxy: config.trustProxy,
+  corsOrigins: config.corsOrigins,
 });
+if (!config.corsOrigins && config.environment === "production") {
+  logger.warn("CORS_ORIGINS is not set: the API accepts browser requests from any website. Set it to the web app's origins.");
+}
 const server = app.listen(config.port, config.host, () => {
   logger.info("ANKUARU API listening", { url: `http://${config.host}:${config.port}` });
 });

@@ -31,6 +31,12 @@ export type AppConfig = {
   chain: ChainConfig | null;
   /** Trust X-Forwarded-For from this many proxies; 0 trusts none. */
   trustProxy: number;
+  /**
+   * Websites allowed to call the API from a browser (CORS_ORIGINS), e.g.
+   * https://ankuaru.com. A `*` stands for one part of a host name. Null when
+   * unset: any website is accepted, as before.
+   */
+  corsOrigins: string[] | null;
   /** Minutes between legacy-site syncs; 0 turns the sync off. */
   /** When the daily legacy sync runs (Ethiopian time); null turns it off. */
   legacySyncTime: { hour: number; minute: number } | null;
@@ -48,6 +54,18 @@ function legacySyncTime(value: string | undefined) {
   const match = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec((value ?? "00:00").trim());
   if (!match) throw new Error('LEGACY_SYNC_TIME must be a 24-hour time like "00:00", or "off"');
   return { hour: Number(match[1]), minute: Number(match[2]) };
+}
+
+/** CORS_ORIGINS: comma-separated origins like https://ankuaru.com; unset or empty = null. */
+function corsOrigins(value: string | undefined): string[] | null {
+  const entries = (value ?? "").split(",").map((entry) => entry.trim().replace(/\/+$/, "")).filter(Boolean);
+  if (entries.length === 0) return null;
+  for (const entry of entries) {
+    if (!/^https?:\/\/[a-z0-9*.-]+(:\d+)?$/i.test(entry)) {
+      throw new Error(`CORS_ORIGINS entries must be origins like https://ankuaru.com (got "${entry}")`);
+    }
+  }
+  return entries;
 }
 
 const lenientNumber = (value: string | undefined, fallback: number) => {
@@ -128,6 +146,7 @@ export function loadConfig(environment = process.env): AppConfig {
   return {
     ...parsed.data,
     trustProxy: lenientNumber(environment.TRUST_PROXY, 0),
+    corsOrigins: corsOrigins(environment.CORS_ORIGINS),
     chain: loadChainConfig(environment),
     legacySyncTime: legacySyncTime(environment.LEGACY_SYNC_TIME),
     exchangeRateSync: environment.EXCHANGE_RATE_SYNC === "off"

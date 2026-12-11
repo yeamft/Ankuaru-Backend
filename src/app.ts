@@ -9,6 +9,8 @@ export type AppOptions = ModuleContext & {
   slowRequestMs?: number;
   /** Trust X-Forwarded-For from this many proxies (e.g. 1 behind nginx). */
   trustProxy?: number;
+  /** Websites allowed to call the API from a browser; null or absent accepts any. */
+  corsOrigins?: string[] | null;
 };
 
 /** Headers every API response carries; it serves JSON only, never pages. */
@@ -42,15 +44,25 @@ const slowRequestLog =
     next();
   };
 
+/** An allowed origin as a pattern: `*` matches one part of a host name (no dots). */
+function originPattern(origin: string) {
+  const escaped = origin.toLowerCase().replace(/[.+?^${}()|[\]\\/]/g, "\\$&").replace(/\*/g, "[a-z0-9-]+");
+  return new RegExp(`^${escaped}$`);
+}
+
 /**
- * Temporarily allow browser requests from any origin for preview deployments.
- * The API does not enable credentialed CORS; authenticated requests still
- * require the normal bearer token. Native apps send no Origin and are not
- * affected by CORS.
+ * Which websites may call the API from a browser. With an allow-list, only
+ * those origins get CORS headers, so other sites cannot read API responses.
+ * Without one (CORS_ORIGINS unset), any origin is accepted, as before. The API
+ * does not use credentialed CORS: signed-in requests carry a bearer token.
+ * Native apps send no Origin and are not affected by CORS.
  */
-function corsOrigin() {
+function corsOrigin(allowed: string[] | null | undefined) {
+  const patterns = allowed?.map(originPattern) ?? null;
   return (origin: string | undefined, callback: (error: Error | null, allow?: boolean | string) => void) => {
-    callback(null, origin ? true : false);
+    if (!origin) return callback(null, false);
+    if (!patterns) return callback(null, true);
+    callback(null, patterns.some((pattern) => pattern.test(origin.toLowerCase())));
   };
 }
 
@@ -64,7 +76,7 @@ export function createApp(options: AppOptions) {
   if (options.slowRequestMs) app.use(slowRequestLog(options.slowRequestMs));
   app.use(
     cors({
-      origin: corsOrigin(),
+      origin: corsOrigin(options.corsOrigins),
       exposedHeaders: ["X-Next-Cursor", "X-Total-Count", "X-Listings-Count"],
       maxAge: 600,
     }),
