@@ -1,4 +1,5 @@
 import pg from "pg";
+import { logger } from "../../shared/logger.js";
 
 export type PoolOptions = {
   /** Wait this long for a new connection; remote databases can take seconds. */
@@ -47,7 +48,7 @@ export function createPool(connectionString: string, max: number, options: PoolO
 
   // An idle connection the server or network closed: log it; the pool replaces it.
   pool.on("error", (error) => {
-    console.error("Idle database connection closed", { code: (error as { code?: string }).code, message: error.message });
+    logger.error("Idle database connection closed", { code: (error as { code?: string }).code, message: error.message });
   });
 
   // Retry opening a connection: it fails before any query is sent, so this is safe.

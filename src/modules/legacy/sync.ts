@@ -6,6 +6,7 @@ import { DEFAULT_SINCE, fetchLegacyData, fetchLegacyNews } from "./source.js";
 import { DEFAULT_CONTENT_SINCE, fetchLegacyContent } from "./content-source.js";
 import { fetchLegacyResources, importLegacyResources } from "./resource-source.js";
 import { syncBankForex } from "../catalog/services/forex.service.js";
+import { logger } from "../../shared/logger.js";
 
 export const DEFAULT_LEGACY_API = "https://backend.ankuaru.com/api";
 
@@ -168,14 +169,14 @@ export function startLegacySync(
         const started = Date.now();
         const result = await runLegacySync(database, options);
         const seconds = ((Date.now() - started) / 1000).toFixed(1);
-        console.log(`Legacy sync (${seconds}s): ${describeLegacySync(result)}`);
-        for (const error of result.errors) console.error(`Legacy sync failed for ${error}`);
-        for (const reason of result.listings?.skipped ?? []) console.warn(`Legacy offer skipped: ${reason}`);
+        logger.info("Legacy sync finished", { seconds: Number(seconds), summary: describeLegacySync(result) });
+        for (const error of result.errors) logger.error("Legacy sync step failed", { step: error });
+        for (const reason of result.listings?.skipped ?? []) logger.warn("Legacy offer skipped", { reason });
       } finally {
         await client.query("select pg_advisory_unlock(hashtext('legacy-ankuaru-sync'))");
       }
     } catch (error) {
-      console.error(`Legacy sync failed: ${message(error)}`);
+      logger.error("Legacy sync failed", { error: message(error) });
     } finally {
       client?.release();
       running = false;
@@ -191,7 +192,7 @@ export function startLegacySync(
       void tick().finally(schedule);
     }, next.getTime() - Date.now());
     timer.unref();
-    console.log(`Next legacy sync at ${next.toISOString()}`);
+    logger.info("Next legacy sync", { at: next.toISOString() });
   };
   schedule();
   return () => {

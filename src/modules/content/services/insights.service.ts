@@ -109,9 +109,18 @@ const resourceInput = z.object({
     .refine((value) => value === "" || /^https?:\/\//i.test(value), "The link must start with http:// or https://.")
     .default(""),
   status: z.enum(["Draft", "Published"]).default("Draft"),
+  /** Who supplied the document; blank for none. */
+  provider: z
+    .string()
+    .trim()
+    .max(120)
+    .nullable()
+    .default(null)
+    .transform((value) => value || null),
+  access: z.enum(["open", "restricted"]).default("open"),
 });
 
-const toResource = (row: typeof resources.$inferSelect) => ({
+export const toResource = (row: typeof resources.$inferSelect) => ({
   id: row.id,
   title: row.title,
   type: row.type,
@@ -120,6 +129,8 @@ const toResource = (row: typeof resources.$inferSelect) => ({
   body: row.body,
   link: row.link,
   status: row.status,
+  provider: row.provider,
+  access: row.access,
   created_at: row.createdAt.toISOString(),
   updated_at: row.updatedAt.toISOString(),
 });
@@ -170,6 +181,8 @@ export async function createResource(database: Database, adminId: string, body: 
         body: input.body,
         link: input.link,
         status: input.status,
+        provider: input.provider,
+        access: input.access,
         createdBy: adminId,
       })
       .returning();
@@ -192,6 +205,8 @@ export async function updateResource(database: Database, adminId: string, id: st
         body: input.body,
         link: input.link,
         status: input.status,
+        provider: input.provider,
+        access: input.access,
         updatedAt: new Date(),
       })
       .where(eq(resources.id, id))

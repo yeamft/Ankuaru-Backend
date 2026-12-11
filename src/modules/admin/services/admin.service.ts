@@ -34,7 +34,7 @@ function notFound(code: string, what: string): never {
   throw new ApiError(404, code, `${what} not found.`);
 }
 
-const listingProjection = {
+export const listingProjection = {
   id: listings.id,
   owner_id: listings.ownerId,
   reference: listings.reference,

@@ -2,6 +2,7 @@ import { and, eq, gte, sql } from "drizzle-orm";
 import type { Database } from "../../infrastructure/database/db.js";
 import { transaction } from "../../infrastructure/database/index.js";
 import { exchangeRates, traders } from "../../infrastructure/database/schema.js";
+import { errorMessage, logger } from "../../shared/logger.js";
 
 /**
  * Keeps the USD → ETB rate fresh from the National Bank of Ethiopia, whose
@@ -116,10 +117,10 @@ export function startExchangeRateSync(
     try {
       const result = await syncExchangeRate(database, { url, side });
       if (result.status === "saved") {
-        console.log(`NBE rate saved: 1 USD = ${result.rate} ETB (${result.effectiveAt.toISOString().slice(0, 10)})`);
+        logger.info("NBE rate saved", { usdEtb: result.rate, effective: result.effectiveAt.toISOString().slice(0, 10) });
       }
     } catch (error) {
-      console.error(`Exchange rate sync failed: ${error instanceof Error ? error.message : String(error)}`);
+      logger.error("Exchange rate sync failed", { error: errorMessage(error) });
     } finally {
       running = false;
     }

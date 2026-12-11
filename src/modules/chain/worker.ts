@@ -17,6 +17,7 @@ import {
   unixSeconds,
 } from "./identifiers.js";
 import type { ChainRuntime } from "./runtime.js";
+import { logger } from "../../shared/logger.js";
 
 /** One instance sends at a time, so the signer's nonces never collide. */
 const WORKER_LOCK = 0x616e6b75; // "anku"
@@ -61,7 +62,7 @@ export function startChainWorker(pool: Pool, database: Database, runtime: ChainR
         await connection.query("select pg_advisory_unlock($1)", [WORKER_LOCK]);
       }
     } catch (error) {
-      console.error("Chain worker tick failed", errorMessage(error));
+      logger.error("Chain worker tick failed", { error: errorMessage(error) });
     } finally {
       connection?.release();
       running = false;
@@ -155,7 +156,7 @@ class ChainWorker {
       timeout: RECEIPT_TIMEOUT_MS,
     }).catch((error: unknown) => {
       // Not mined in time: leave it submitted; the next tick checks again.
-      console.warn(`Chain job ${job.id}: no receipt yet for ${hash}`, errorMessage(error));
+      logger.warn("Chain job has no receipt yet", { jobId: job.id, hash, error: errorMessage(error) });
       return null;
     });
     if (!receipt) {
@@ -340,7 +341,7 @@ class ChainWorker {
     const attempts = job.attempts + 1;
     const message = errorMessage(error);
     const failed = attempts >= MAX_ATTEMPTS;
-    console.error(`Chain job ${job.id} (${job.kind}) attempt ${attempts} failed: ${message}`);
+    logger.error("Chain job attempt failed", { jobId: job.id, kind: job.kind, attempts, error: message });
     await transaction(this.database, async (client) => {
       await client.update(chainJobs).set({
         status: failed ? "failed" : "pending",

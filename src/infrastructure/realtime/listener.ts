@@ -1,4 +1,5 @@
 import pg, { type ClientConfig } from "pg";
+import { logger } from "../../shared/logger.js";
 
 export const EVENT_CHANNEL = "ankuaru_events";
 
@@ -29,10 +30,10 @@ export function listenForEvents(
     const next = new pg.Client(config);
     next.on("notification", (message) => {
       if (message.channel !== EVENT_CHANNEL || !message.payload) return;
-      void onPayload(message.payload).catch(() => console.error("Realtime event delivery failed"));
+      void onPayload(message.payload).catch(() => logger.error("Realtime event delivery failed"));
     });
     next.on("error", () => {
-      console.error("Realtime listener connection lost");
+      logger.error("Realtime listener connection lost");
       reconnect(next);
     });
     try {
@@ -41,7 +42,7 @@ export function listenForEvents(
       if (stopped) await next.end();
       else client = next;
     } catch {
-      console.error("Realtime listener could not connect");
+      logger.error("Realtime listener could not connect");
       reconnect(next);
     }
   };

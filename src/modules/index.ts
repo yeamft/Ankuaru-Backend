@@ -7,6 +7,7 @@ import { createAccessControl, createGuards } from "./auth/index.js";
 import { createAdminRoutes } from "./admin/index.js";
 import { createEventsRoutes } from "./events/index.js";
 import { createCatalogRoutes } from "./catalog/index.js";
+import { createContactRoutes } from "./contact/index.js";
 import { createContentRoutes } from "./content/index.js";
 import { createHealthRoutes } from "./health/index.js";
 import { createMarketplaceRoutes } from "./marketplace/index.js";
@@ -51,6 +52,7 @@ export function createApiModules(context: ModuleContext): ApiModule[] {
     { path: "/api/events", router: createEventsRoutes(realtime, guards, context) },
     { path: "/api/kyc", router: createKycRoutes(database, guards) },
     { path: "/api/content", router: createContentRoutes(database, guards) },
+    { path: "/api", router: createContactRoutes(database, guards, context.auth) },
     { path: "/api/catalog", router: createCatalogRoutes(database, guards) },
     { path: "/api/admin/chain", router: createChainAdminRoutes(chain) },
     { path: "/api/admin", router: createAdminRoutes(database, guards, access) },

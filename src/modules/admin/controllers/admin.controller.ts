@@ -6,6 +6,7 @@ import { newsStatistics } from "../../content/index.js";
 import * as activity from "../services/activity.service.js";
 import * as interactions from "../services/interactions.service.js";
 import * as admin from "../services/admin.service.js";
+import { parseListingSearch, searchListings } from "../services/listing-search.service.js";
 import * as insights from "../services/analytics.service.js";
 import * as roles from "../services/roles.service.js";
 import * as sms from "../services/sms-credit.service.js";
@@ -69,6 +70,13 @@ export function createAdminController(database: Database, guards: Guards, access
     async overview(request: Request, response: Response) {
       await guards.requirePermission(request, response, "console.view");
       response.json(await admin.overview(database));
+    },
+
+    /** One page of the staff listing tables: filtered, searched and sorted in the database. */
+    async searchListings(request: Request, response: Response) {
+      await guards.requirePermission(request, response, "moderation.manage");
+      const search = parseListingSearch(request.query as Record<string, unknown>);
+      response.json(await searchListings(database, search));
     },
 
     async listings(request: Request, response: Response) {

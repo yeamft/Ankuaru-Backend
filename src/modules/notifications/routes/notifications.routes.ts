@@ -10,6 +10,7 @@ export function createNotificationsRoutes(database: Database, guards: Guards): R
 
   router.get("/my-alerts", controller.alerts);
   router.post("/my-alerts", controller.createAlert);
+  router.post("/my-alerts/preview", controller.previewAlert);
   router.put("/my-alerts/:alertId", controller.replaceAlert);
   router.delete("/my-alerts/:alertId", controller.deleteAlert);
 

@@ -9,6 +9,7 @@ import { startLegacySync } from "./modules/legacy/sync.js";
 import { createChainRuntime, startChainWorker } from "./modules/chain/index.js";
 import { inquiryNotificationHandler } from "./modules/marketplace/index.js";
 import { notificationEventHandler } from "./modules/notifications/index.js";
+import { errorMessage, logger } from "./shared/logger.js";
 
 const config = loadConfig();
 const pool = createPool(config.databaseUrl, config.databasePoolSize, {
@@ -19,19 +20,19 @@ const database = createDatabase(pool);
 
 // A stray rejection or error is logged; it must not take the API down silently.
 process.on("unhandledRejection", (reason) => {
-  console.error("Unhandled promise rejection", reason instanceof Error ? reason.message : reason);
+  logger.error("Unhandled promise rejection", { error: errorMessage(reason) });
 });
 
 const applied = await migrate(pool);
-if (applied.length) console.log(`Applied migrations: ${applied.join(", ")}`);
+if (applied.length) logger.info("Applied migrations", { migrations: applied });
 // Open connections now so the first requests do not wait for the handshake.
 const warmed = await warmPool(pool, Math.min(3, config.databasePoolSize));
-console.log(`Database ready (${warmed} warm connection${warmed === 1 ? "" : "s"})`);
+logger.info("Database ready", { warmConnections: warmed });
 
 const store = new PostgresAuthStore(pool);
 const cleanup = setInterval(
   () => {
-    void store.cleanup().catch(() => console.error("Account session cleanup failed"));
+    void store.cleanup().catch(() => logger.error("Account session cleanup failed"));
   },
   60 * 60 * 1000,
 ).unref();
@@ -43,7 +44,7 @@ const legacySyncAt = backgroundJobs ? config.legacySyncTime : null;
 const stopLegacySync = legacySyncAt ? startLegacySync(pool, database, legacySyncAt) : () => {};
 if (legacySyncAt) {
   const time = `${String(legacySyncAt.hour).padStart(2, "0")}:${String(legacySyncAt.minute).padStart(2, "0")}`;
-  console.log(`Legacy sync daily at ${time} Ethiopian time`);
+  logger.info("Legacy sync scheduled daily", { at: time, zone: "Ethiopian time" });
 }
 
 // Publish the National Bank of Ethiopia's daily USD → ETB rate (EXCHANGE_RATE_SYNC=off turns it off).
@@ -51,7 +52,7 @@ const rateSync = backgroundJobs ? config.exchangeRateSync : null;
 const stopRateSync = rateSync
   ? startExchangeRateSync(database, rateSync.url ?? DEFAULT_EXCHANGE_RATE_URL, rateSync.side)
   : () => {};
-if (rateSync) console.log(`Daily NBE USD/ETB rate sync on (${rateSync.side})`);
+if (rateSync) logger.info("Daily NBE USD/ETB rate sync on", { side: rateSync.side });
 
 // Anchor lot events on-chain (CHAIN_*). Without a signer the API only verifies.
 const chain = config.chain ? createChainRuntime(config.chain) : null;
@@ -60,7 +61,7 @@ const stopChainWorker = backgroundJobs && chain?.wallet
   : () => {};
 if (chain) {
   const signer = chain.wallet ? `signer ${chain.wallet.account.address}` : "verify-only, no signer";
-  console.log(`Blockchain on: chain ${chain.config.chainId} (${signer})`);
+  logger.info("Blockchain on", { chainId: chain.config.chainId, signer });
 }
 
 const realtime = new RealtimeHub();
@@ -101,7 +102,7 @@ const app = createApp({
   trustProxy: config.trustProxy,
 });
 const server = app.listen(config.port, config.host, () => {
-  console.log(`ANKUARU API listening on http://${config.host}:${config.port}`);
+  logger.info("ANKUARU API listening", { url: `http://${config.host}:${config.port}` });
 });
 // Close idle keep-alive sockets after a proxy would (most use 60 s), and drop
 // requests that never finish sending; event streams set their own lifetimes.

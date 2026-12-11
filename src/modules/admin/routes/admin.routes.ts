@@ -18,6 +18,7 @@ export function createAdminRoutes(database: Database, guards: Guards, access: Ac
   router.get("/overview", controller.overview);
   router.get("/sms-credit", controller.smsCredit);
   router.get("/listings", controller.listings);
+  router.get("/listings/search", controller.searchListings);
   router.post("/listings", controller.createListing);
   router.patch("/listings/:id", controller.updateListing);
   router.delete("/listings/:id", controller.deleteListing);

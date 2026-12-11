@@ -43,6 +43,8 @@ export const notifications = pgTable("notifications", {
   listingStatus: text("listing_status"),
   /** The lot a lot_dispatched, lot_discrepancy or lot_recall notification is about. */
   lotId: uuid("lot_id"),
+  /** The resource a resource_access notification is about. */
+  resourceId: uuid("resource_id"),
   readAt: timestamp("read_at", { withTimezone: true }),
   createdAt: createdAt(),
 }, (table) => [index("notifications_account_idx").on(table.accountId, table.createdAt.desc(), table.id.desc())]);

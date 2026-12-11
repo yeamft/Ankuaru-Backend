@@ -1,6 +1,7 @@
 import type { ErrorRequestHandler, RequestHandler } from "express";
 import { rootCause, type ErrorLike } from "./db-errors.js";
 import { ApiError } from "./errors.js";
+import { logger } from "./logger.js";
 
 // PostgreSQL rejects malformed timestamps or UUIDs from cursors and paths.
 const INVALID_TEXT_CODES = new Set(["22007", "22008", "22P02"]);
@@ -48,7 +49,7 @@ export const errorHandler: ErrorRequestHandler = (error, request, response, _nex
     response.status(400).json({ error: "invalid_input", message: "A value is malformed." });
   } else if (isUnavailable(rootCause(error))) {
     const cause = rootCause(error);
-    console.error("Database unavailable", {
+    logger.error("Database unavailable", {
       code: cause.code,
       message: cause.message,
       method: request.method,
@@ -62,7 +63,7 @@ export const errorHandler: ErrorRequestHandler = (error, request, response, _nex
         message: "The service is briefly unavailable. Please try again in a few seconds.",
       });
   } else if (rootCause(error).code === QUERY_CANCELED) {
-    console.error("Database query timed out", { method: request.method, path: request.path });
+    logger.error("Database query timed out", { method: request.method, path: request.path });
     response
       .status(503)
       .set("Retry-After", "5")
@@ -79,7 +80,7 @@ export const errorHandler: ErrorRequestHandler = (error, request, response, _nex
       // The driver's message says what went wrong; Drizzle's repeats the SQL.
       details.message = cause.message ?? (error instanceof Error ? error.message : String(error));
     }
-    console.error("API request failed", details);
+    logger.error("API request failed", details);
     response
       .status(500)
       .json({ error: "internal_server_error", message: "The request could not be completed." });

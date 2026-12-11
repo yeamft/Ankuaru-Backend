@@ -2,6 +2,7 @@ import cors from "cors";
 import express, { type RequestHandler } from "express";
 import { createApiModules, type ModuleContext } from "./modules/index.js";
 import { errorHandler, notFound } from "./shared/http.js";
+import { logger } from "./shared/logger.js";
 
 export type AppOptions = ModuleContext & {
   /** Log requests slower than this many ms; 0 turns it off. */
@@ -31,7 +32,7 @@ const slowRequestLog =
       const ms = Math.round(performance.now() - started);
       // Event streams stay open by design; they are not slow requests.
       if (ms >= thresholdMs && !request.path.startsWith("/api/events"))
-        console.warn("Slow API request", {
+        logger.warn("Slow API request", {
           method: request.method,
           path: request.path,
           status: response.statusCode,

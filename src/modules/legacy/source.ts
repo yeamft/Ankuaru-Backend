@@ -34,8 +34,7 @@ const newsRowSchema = z.object({
   createdAt: timestamp, updatedAt: timestamp.nullish(),
 });
 const AMHARIC = /[\u1200-\u137F]/;
-const NEWS_CATEGORIES = ["Market", "Origins", "Platform", "Export", "Policy"] as const;
-export type NewsCategory = (typeof NEWS_CATEGORIES)[number];
+export type NewsCategory = "Market" | "Origins" | "Platform" | "Export" | "Policy";
 export type LegacyUser = {
   id: string;
   chat_id: string | null;

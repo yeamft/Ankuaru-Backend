@@ -6,6 +6,7 @@ import type { Guards } from "../../auth/index.js";
 import * as content from "../services/content.service.js";
 import type { PostKind } from "../schemas.js";
 import * as insights from "../services/insights.service.js";
+import * as access from "../services/resource-access.service.js";
 import * as comments from "../services/comments.service.js";
 
 type IdParam = Request<{ id: string }>;
@@ -128,9 +129,35 @@ export function createContentController(database: Database, guards: Guards) {
       response.json(await comments.deleteComment(database, request.params.id, adminId));
     },
 
-    async publicResources(_request: Request, response: Response) {
-      response.set("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
-      response.json(await insights.listResources(database));
+    /** Published resources; restricted ones open only for the signed-in trader's approved requests. */
+    async publicResources(request: Request, response: Response) {
+      const session = await guards.getSession(request);
+      // What a signed-in trader sees depends on their requests, so it is never shared.
+      response.set(
+        "Cache-Control",
+        session ? "private, no-store" : "public, max-age=60, stale-while-revalidate=300",
+      );
+      response.json(await access.resourcesFor(database, session?.userId ?? null));
+    },
+
+    async requestResourceAccess(request: Request<{ id: string }>, response: Response) {
+      const { userId } = await guards.requireSession(request, response);
+      response.status(201).json(await access.requestAccess(database, userId, request.params.id, request.body ?? {}));
+    },
+
+    async myResourceRequests(request: Request, response: Response) {
+      const { userId } = await guards.requireSession(request, response);
+      response.json(await access.myAccessRequests(database, userId));
+    },
+
+    async resourceRequests(request: Request, response: Response) {
+      await guards.requirePermission(request, response, "content.manage");
+      response.json(await access.accessRequestQueue(database, request.query.status));
+    },
+
+    async decideResourceRequest(request: Request<{ id: string }>, response: Response) {
+      const { adminId } = await guards.requirePermission(request, response, "content.manage");
+      response.json(await access.decideAccessRequest(database, adminId, request.params.id, request.body ?? {}));
     },
 
     async newsStatistics(request: Request, response: Response) {

@@ -23,7 +23,7 @@ import {
 
 export type ListingFilters = { intent: string | null; category: string | null; search: string | null };
 
-const listingSelection = {
+export const listingSelection = {
   id: listings.id,
   owner_id: listings.ownerId,
   reference: listings.reference,
@@ -89,7 +89,7 @@ function newListingId() {
 }
 
 /** Matches every word of the search against the product, region, grade, description, owner or reference. */
-function searchCondition(search: string) {
+export function searchCondition(search: string) {
   const words = search.split(/\s+/).filter(Boolean).slice(0, 6);
   return and(...words.map((word) => {
     const pattern = `%${word.replace(/[\\%_]/g, (match) => `\\${match}`)}%`;
@@ -103,6 +103,22 @@ function searchCondition(search: string) {
                  and (cp.name ilike ${pattern} or cp.name_am ilike ${pattern}))
     )`;
   }));
+}
+
+/**
+ * A listing anyone may see: live, from an active trader who is verified (or an
+ * imported legacy listing), on a side the trader's role allows. Needs `traders` joined.
+ */
+export function publicListing() {
+  return and(
+    isLiveListing,
+    eq(traders.status, "Active"),
+    or(
+      and(eq(traders.verified, true), eq(traders.phoneVerified, true)),
+      eq(listings.source, "legacy-ankuaru"),
+    ),
+    sql`case when ${listings.intent} = 'buy' then ${traders.role} in ('buyer', 'both') else ${traders.role} in ('seller', 'both') end`,
+  );
 }
 
 export async function listLiveListings(
@@ -124,13 +140,7 @@ export async function listLiveListings(
         filters.intent ? eq(listings.intent, filters.intent) : undefined,
         filters.category ? eq(listings.category, filters.category) : undefined,
         filters.search ? searchCondition(filters.search) : undefined,
-        isLiveListing,
-        eq(traders.status, "Active"),
-        or(
-          and(eq(traders.verified, true), eq(traders.phoneVerified, true)),
-          eq(listings.source, "legacy-ankuaru"),
-        ),
-        sql`case when ${listings.intent} = 'buy' then ${traders.role} in ('buyer', 'both') else ${traders.role} in ('seller', 'both') end`,
+        publicListing(),
         cursor
           ? or(
               lt(listings.createdAt, new Date(cursor[0])),

@@ -1,6 +1,7 @@
-import { and, asc, count, eq } from "drizzle-orm";
+import { and, asc, count, desc, eq, ne, sql } from "drizzle-orm";
 import type { Database } from "../../../infrastructure/database/db.js";
-import { listingAlerts } from "../../../infrastructure/database/schema.js";
+import { listingAlerts, listings } from "../../../infrastructure/database/schema.js";
+import { listingSelection } from "../../marketplace/services/listings.service.js";
 import { ApiError } from "../../../shared/errors.js";
 import { isUuid, parse } from "../../../shared/validation.js";
 import { ALERT_LIMIT, alertBodySchema, type AlertInput } from "../schemas.js";
@@ -56,6 +57,44 @@ function columns(input: AlertInput) {
     maxPrice: stored(input.max_price),
     sellerVerification: input.seller_verification,
   };
+}
+
+/** Live listings shown with the preview: the newest few. */
+const PREVIEW_SAMPLE = 6;
+
+/**
+ * What an alert would match among the live listings right now, decided by the same
+ * `listing_matches_alert` the notification trigger uses (migration 035). The body
+ * is a whole alert, as for create; the name may be left blank while drafting.
+ */
+export async function previewAlert(database: Database, accountId: string, body: unknown) {
+  const draft = body && typeof body === "object" ? (body as Record<string, unknown>) : {};
+  const input = parse(alertBodySchema, { ...draft, name: "Preview" }, "invalid_alert");
+  const { name: _name, transactionTypes, minQuantity, maxQuantity, priceCurrency, minPrice, maxPrice,
+    sellerVerification, ...rest } = columns(input);
+  // The alert as a `listing_alerts` row, so the database matches it like a saved one.
+  const record = JSON.stringify({
+    ...rest,
+    transaction_types: transactionTypes,
+    min_quantity: minQuantity,
+    max_quantity: maxQuantity,
+    price_currency: priceCurrency,
+    min_price: minPrice,
+    max_price: maxPrice,
+    seller_verification: sellerVerification,
+  });
+  const where = and(
+    sql`listing_is_public(${listings})`,
+    // Traders are not alerted about their own listings.
+    ne(listings.ownerId, accountId),
+    sql`listing_matches_alert(${listings}, jsonb_populate_record(null::listing_alerts, ${record}::jsonb))`,
+  );
+  const [[totals], items] = await Promise.all([
+    database.select({ total: count() }).from(listings).where(where),
+    database.select(listingSelection).from(listings).where(where)
+      .orderBy(desc(listings.createdAt), desc(listings.id)).limit(PREVIEW_SAMPLE),
+  ]);
+  return { total: totals?.total ?? 0, items };
 }
 
 const notFound = () => new ApiError(404, "alert_not_found", "Alert not found.");

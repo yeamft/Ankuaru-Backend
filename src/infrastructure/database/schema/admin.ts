@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { bigserial, boolean, check, date, index, integer, jsonb, numeric, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { catalogProducts } from "./catalog.js";
-import { traders } from "./identity.js";
+import { accounts, traders } from "./identity.js";
 import { createdAt, updatedAt } from "./columns.js";
 
 export const verificationRequests = pgTable("verification_requests", {
@@ -141,6 +141,10 @@ export const resources = pgTable("resources", {
   body: text("body").notNull().default(""),
   link: text("link").notNull().default(""),
   status: text("status").notNull().default("Draft"),
+  /** Who supplied the document, e.g. a regulator or cooperative. */
+  provider: text("provider"),
+  /** "restricted": body and link only for traders whose access request was approved. */
+  access: text("access").notNull().default("open"),
   createdBy: text("created_by").notNull(),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
@@ -148,4 +152,42 @@ export const resources = pgTable("resources", {
   check("resources_type_check", sql`${table.type} in ('Guide', 'Report', 'Regulation', 'Video')`),
   check("resources_status_check", sql`${table.status} in ('Draft', 'Published')`),
   index("resources_status_idx").on(table.status, table.createdAt),
+  check("resources_access_check", sql`${table.access} in ('open', 'restricted')`),
+]);
+
+/** A trader asking an admin for access to a restricted resource. */
+export const resourceAccessRequests = pgTable("resource_access_requests", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  resourceId: uuid("resource_id").notNull().references(() => resources.id, { onDelete: "cascade" }),
+  accountId: text("account_id").notNull().references(() => accounts.id, { onDelete: "cascade" }),
+  reason: text("reason").notNull(),
+  status: text("status").notNull().default("Pending"),
+  decisionNote: text("decision_note"),
+  decidedBy: text("decided_by"),
+  decidedAt: timestamp("decided_at", { withTimezone: true }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (table) => [
+  check("resource_access_requests_status_check", sql`${table.status} in ('Pending', 'Approved', 'Rejected')`),
+  index("resource_access_requests_status_idx").on(table.status, table.createdAt),
+]);
+
+/** Messages from the public Contact us page. */
+export const contactMessages = pgTable("contact_messages", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  topic: text("topic").notNull(),
+  name: text("name").notNull(),
+  email: text("email"),
+  phone: text("phone"),
+  organisation: text("organisation"),
+  message: text("message").notNull(),
+  accountId: text("account_id").references(() => accounts.id, { onDelete: "set null" }),
+  status: text("status").notNull().default("New"),
+  handledBy: text("handled_by"),
+  handledAt: timestamp("handled_at", { withTimezone: true }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (table) => [
+  check("contact_messages_status_check", sql`${table.status} in ('New', 'Handled')`),
+  index("contact_messages_status_idx").on(table.status, table.createdAt),
 ]);

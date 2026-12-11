@@ -1,7 +1,7 @@
 import type { Request, Response } from "express";
 import type { Database } from "../../../infrastructure/database/db.js";
 import type { Guards } from "../../auth/index.js";
-import { createAlert, deleteAlert, listAlerts, replaceAlert } from "../services/alerts.service.js";
+import { createAlert, deleteAlert, listAlerts, previewAlert, replaceAlert } from "../services/alerts.service.js";
 import {
   listNotifications,
   markAllNotificationsRead,
@@ -18,6 +18,11 @@ export function createNotificationsController(database: Database, guards: Guards
     async createAlert(request: Request, response: Response) {
       const { userId } = await guards.requireSession(request, response);
       response.status(201).json(await createAlert(database, userId, request.body ?? {}));
+    },
+
+    async previewAlert(request: Request, response: Response) {
+      const { userId } = await guards.requireSession(request, response);
+      response.json(await previewAlert(database, userId, request.body ?? {}));
     },
 
     async replaceAlert(request: Request<{ alertId: string }>, response: Response) {

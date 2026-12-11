@@ -18,6 +18,9 @@ import {
 } from "../services/listings.service.js";
 import { listingFiltersSchema } from "../schemas.js";
 import { traderDashboard } from "../services/dashboard.service.js";
+import { browseListings, parseBrowseQuery } from "../services/browse.service.js";
+import { listingOptions, newListingIds } from "../services/market-summary.service.js";
+import { traderActivity } from "../services/trader-activity.service.js";
 
 function listingFilters(request: Request): ListingFilters {
   for (const key of ["intent", "category", "search"] as const) {
@@ -46,6 +49,25 @@ export function createListingsController(database: Database, guards: Guards) {
       sendPage(response, await listLiveListings(database, filters, page), page);
     },
 
+    /** The browse page: filtered, sorted and paged in the database, with counts. */
+    async browse(request: Request, response: Response) {
+      const query = parseBrowseQuery(request.query as Record<string, unknown>);
+      response.set("Cache-Control", "public, max-age=15, stale-while-revalidate=60");
+      response.json(await browseListings(database, query));
+    },
+
+    /** Which listings carry the "New" ribbon. */
+    async newIds(_request: Request, response: Response) {
+      response.set("Cache-Control", "public, max-age=30, stale-while-revalidate=120");
+      response.json({ ids: await newListingIds(database) });
+    },
+
+    /** Listing, product and location counts per category, for the alert form. */
+    async options(_request: Request, response: Response) {
+      response.set("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
+      response.json(await listingOptions(database));
+    },
+
     async detail(request: Request<{ listingId: string }>, response: Response) {
       const listing = await findLiveListing(database, request.params.listingId);
       // Count the view; a failed count must not hide the listing.
@@ -62,6 +84,12 @@ export function createListingsController(database: Database, guards: Guards) {
       const { userId } = await guards.requireSession(request, response);
       const page = pageRequest(request, 2);
       sendPage(response, await listOwnerListings(database, userId, page), page);
+    },
+
+    /** Interactions around the trader's own listings and conversations. */
+    async activity(request: Request, response: Response) {
+      const { userId } = await guards.requireSession(request, response);
+      response.json(await traderActivity(database, userId));
     },
 
     async dashboard(request: Request, response: Response) {

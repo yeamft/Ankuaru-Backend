@@ -16,6 +16,7 @@ import {
   recordObjectSchema,
   traderRoleSchema,
 } from "../schemas.js";
+import { logger } from "../../../shared/logger.js";
 
 export const digestToken = (token: string) => createHash("sha256").update(token).digest("hex");
 
@@ -101,10 +102,10 @@ async function sendGeezSms(config: PhoneOtpConfig & { geezToken: string }, phone
   const reply = String(result?.msg ?? result?.message ?? "no JSON reply").slice(0, 200);
   // Count it as sent only on an explicit `{"error": false}`; anything else is a failure.
   if (!response.ok || result?.error !== false) {
-    console.warn(`[otp] GeezSMS refused the code for ${to}: HTTP ${response.status}, ${reply}`);
+    logger.warn("GeezSMS refused the OTP", { to, status: response.status, reply });
     throw new Error("GeezSMS delivery failed");
   }
-  console.info(`[otp] GeezSMS accepted the code for ${to}: ${reply}`);
+  logger.info("GeezSMS accepted the OTP", { to, reply });
 }
 
 function otpDigest(phone: string, code: string, secret: string) {
