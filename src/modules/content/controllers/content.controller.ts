@@ -12,6 +12,12 @@ import * as comments from "../services/comments.service.js";
 type IdParam = Request<{ id: string }>;
 
 export function createContentController(database: Database, guards: Guards) {
+  /** The reader, to mark (and allow deleting) their own comments: a session and/or a guest comment key. */
+  async function commentViewer(request: Request): Promise<comments.Viewer> {
+    const session = await guards.getSession(request);
+    return { traderId: session?.userId ?? null, guestKey: comments.guestKey(request.get("x-comment-key")) };
+  }
+
   /**
    * A full story, tender or event. News stories are open to everyone; full
    * tenders and events are for signed-in accounts only (their lists stay public).
@@ -107,21 +113,30 @@ export function createContentController(database: Database, guards: Guards) {
     async newsComments(request: Request<{ id: string }>, response: Response) {
       // Each reader sees which comments are theirs, so the list is never shared-cached.
       response.set("Cache-Control", "no-store");
-      const session = await guards.getSession(request);
-      response.json(await comments.listComments(database, request.params.id, session?.userId ?? null));
+      response.json(await comments.listComments(database, request.params.id, await commentViewer(request)));
     },
 
+    /** Signed-in traders comment as themselves; guests need a comment key (X-Comment-Key). */
     async createNewsComment(request: Request<{ id: string }>, response: Response) {
-      const { userId } = await guards.requireSession(request, response);
-      response.status(201).json(await comments.createComment(database, request.params.id, userId, request.body ?? {}));
+      response.set("Cache-Control", "no-store");
+      const session = await guards.getSession(request);
+      let commenter: comments.Commenter;
+      if (session) {
+        commenter = { kind: "member", traderId: session.userId };
+      } else {
+        const key = comments.guestKey(request.get("x-comment-key"));
+        if (!key) throw new ApiError(400, "invalid_comment", "Refresh the page and try again.");
+        commenter = { kind: "guest", key, ip: request.ip ?? "unknown" };
+      }
+      response.status(201).json(await comments.createComment(database, request.params.id, commenter, request.body ?? {}));
     },
 
-    /** Authors remove their own comments; staff with content.manage remove any. */
+    /** Authors (members, or guests by their comment key) remove their own comments; staff with content.manage remove any. */
     async deleteNewsComment(request: Request<{ id: string }>, response: Response) {
-      const { userId } = await guards.requireSession(request, response);
-      const author = await comments.commentAuthor(database, request.params.id);
-      if (author === null) throw new ApiError(404, "comment_not_found", "The comment was not found.");
-      if (author === userId) {
+      response.set("Cache-Control", "no-store");
+      const isAuthor = await comments.isCommentAuthor(database, request.params.id, await commentViewer(request));
+      if (isAuthor === null) throw new ApiError(404, "comment_not_found", "The comment was not found.");
+      if (isAuthor) {
         response.json(await comments.deleteComment(database, request.params.id));
         return;
       }

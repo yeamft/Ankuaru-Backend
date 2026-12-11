@@ -106,14 +106,24 @@ export const newsPostEvents = pgTable("news_post_events", {
 export const newsPostComments = pgTable("news_post_comments", {
   id: uuid("id").primaryKey().defaultRandom(),
   postId: uuid("post_id").notNull().references(() => newsPosts.id, { onDelete: "cascade" }),
-  traderId: text("trader_id").notNull().references(() => traders.id, { onDelete: "cascade" }),
+  /** Null for a guest comment. */
+  traderId: text("trader_id").references(() => traders.id, { onDelete: "cascade" }),
   body: text("body").notNull(),
   anonymous: boolean("anonymous").notNull().default(false),
+  /** The name a guest gave; null for members and anonymous guests. */
+  guestName: text("guest_name"),
+  /** SHA-256 of the guest browser's comment key, so the guest can delete it. */
+  guestKeyHash: text("guest_key_hash"),
+  /** SHA-256 of the guest's IP address, for rate limiting. */
+  ipHash: text("ip_hash"),
   createdAt: createdAt(),
 }, (table) => [
   check("news_post_comments_body_check", sql`char_length(${table.body}) between 2 and 2000`),
+  check("news_post_comments_guest_name_check", sql`char_length(${table.guestName}) between 2 and 60`),
+  check("news_post_comments_author_check", sql`${table.traderId} is not null or ${table.guestKeyHash} is not null`),
   index("news_post_comments_post_idx").on(table.postId, table.createdAt),
   index("news_post_comments_trader_idx").on(table.traderId, table.createdAt),
+  index("news_post_comments_ip_idx").on(table.ipHash, table.createdAt).where(sql`${table.ipHash} is not null`),
 ]);
 
 /** A reference market price for one product, on one market and day. */
