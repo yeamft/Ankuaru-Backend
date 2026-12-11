@@ -220,16 +220,54 @@ export async function importLegacyData(database: Database, data: LegacyData) {
     for (const rows of batches(importRows)) {
       await tx.insert(legacyListingImports).values(rows);
     }
+    const repostsClosed = await closeReposts(tx, newOffers.map(({ values }) => values.id));
 
     return {
       usersInserted: newUsers.length,
       listingsInserted,
       listingsUpdated,
+      repostsClosed,
       usersSeen: data.users.length,
       offersSeen: data.offers.length,
       skipped,
     };
   });
+}
+
+/** How far back a newer post from the same seller replaces an older one. */
+const REPOST_WINDOW = "30 days";
+const REPOST_NOTE = "Replaced by a newer post of the same lot from this seller.";
+
+/**
+ * Sellers often repost the same lot in the Telegram channels. When a new import
+ * repeats an older active listing from the same seller (same side, product,
+ * quantity and grade, and the same region when both name one) posted within
+ * REPOST_WINDOW, the older one is closed so the marketplace shows the lot once.
+ * Migration 039 applied the same rule to listings imported before this existed.
+ */
+async function closeReposts(tx: DatabaseTransaction, newIds: string[]) {
+  if (!newIds.length) return 0;
+  const result = await tx.execute(sql`
+    update listings as old
+    set status = 'Closed', review_note = ${REPOST_NOTE}
+    from listings as new
+    where new.id in (${sql.join(newIds.map((id) => sql`${id}`), sql`, `)})
+      and new.status = 'Active'
+      and old.id <> new.id
+      and old.source = 'legacy-ankuaru'
+      and old.status = 'Active'
+      and old.owner_id = new.owner_id
+      and old.intent = new.intent
+      and lower(trim(old.product)) = lower(trim(new.product))
+      and lower(trim(coalesce(old.quantity, ''))) = lower(trim(coalesce(new.quantity, '')))
+      and lower(trim(coalesce(old.grade, ''))) = lower(trim(coalesce(new.grade, '')))
+      and (old.region is null or new.region is null
+        or lower(trim(old.region)) = lower(trim(new.region)))
+      and old.created_at < new.created_at
+      and old.created_at >= new.created_at - ${REPOST_WINDOW}::interval
+    returning old.id
+  `);
+  return result.rowCount ?? 0;
 }
 
 const liveAtSource = (offer: Pick<LegacyOffer, "status" | "hidden_by_admin">) =>

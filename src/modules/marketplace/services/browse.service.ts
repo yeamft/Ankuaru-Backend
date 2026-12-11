@@ -206,22 +206,47 @@ export type BrowseResult = {
   };
 };
 
+/**
+ * The commodity pills and the market total ignore most filters, so many browse
+ * requests share them: they are kept for a short while instead of recounted on
+ * every filter change. A new listing shows in them within FACET_CACHE_MS.
+ */
+const FACET_CACHE_MS = 30_000;
+const FACET_CACHE_MAX = 200;
+const facetCache = new Map<string, { expires: number; value: Promise<unknown> }>();
+
+function cachedFacet<T>(key: string, load: () => Promise<T>): Promise<T> {
+  const now = Date.now();
+  const hit = facetCache.get(key);
+  if (hit && hit.expires > now) return hit.value as Promise<T>;
+  if (facetCache.size >= FACET_CACHE_MAX) {
+    for (const [cachedKey, entry] of facetCache) if (entry.expires <= now) facetCache.delete(cachedKey);
+    if (facetCache.size >= FACET_CACHE_MAX) facetCache.clear();
+  }
+  // The promise is cached, so requests arriving together share one query.
+  const value = load();
+  facetCache.set(key, { expires: now + FACET_CACHE_MS, value });
+  // A failed count is not kept.
+  value.catch(() => facetCache.delete(key));
+  return value;
+}
+
 export async function browseListings(database: Database, query: BrowseQuery): Promise<BrowseResult> {
   const where = conditions(query);
   const offset = (query.page - 1) * query.page_size;
-  const [items, total] = await Promise.all([
-    database
-      .select(listingSelection)
-      .from(listings)
-      .innerJoin(traders, eq(traders.id, listings.ownerId))
-      .where(where)
-      .orderBy(...ordering(query.sort))
-      .limit(query.page_size)
-      .offset(offset),
-    countWhere(database, where),
-  ]);
-  const result: BrowseResult = { items, total, page: query.page, page_size: query.page_size };
-  if (query.facets === "0") return result;
+  const items = database
+    .select(listingSelection)
+    .from(listings)
+    .innerJoin(traders, eq(traders.id, listings.ownerId))
+    .where(where)
+    .orderBy(...ordering(query.sort))
+    .limit(query.page_size)
+    .offset(offset);
+
+  if (query.facets === "0") {
+    const [rows, total] = await Promise.all([items, countWhere(database, where)]);
+    return { items: rows, total, page: query.page, page_size: query.page_size };
+  }
 
   const sideOnly: BrowseQuery = {
     status: query.status,
@@ -232,23 +257,33 @@ export async function browseListings(database: Database, query: BrowseQuery): Pr
     ...(query.intent ? { intent: query.intent } : {}),
     ...(query.categories ? { categories: query.categories } : {}),
   };
-  const [intent, category, region, marketTotal] = await Promise.all([
+  const categories = query.categories?.join(",") ?? "";
+  const [rows, intent, category, region, marketTotal] = await Promise.all([
+    items,
     countBy(database, sql`${listings.intent}`, conditions(query, new Set(["intent"]))),
-    countBy(database, sql`${listings.category}`, conditions(sideOnly)),
+    cachedFacet(`category|${query.status}|${query.intent ?? ""}|${categories}`, () =>
+      countBy(database, sql`${listings.category}`, conditions(sideOnly)),
+    ),
     countBy(database, lowered(listings.region), conditions(query, new Set(["region"]))),
-    countWhere(
-      database,
-      and(
-        publicListing(),
-        query.categories?.length ? inArray(listings.category, query.categories) : undefined,
+    cachedFacet(`market|${categories}`, () =>
+      countWhere(
+        database,
+        and(
+          publicListing(),
+          query.categories?.length ? inArray(listings.category, query.categories) : undefined,
+        ),
       ),
     ),
   ]);
-  result.facets = {
-    intent: { buy: intent.buy ?? 0, sell: intent.sell ?? 0 },
-    category,
-    region,
-    market_total: marketTotal,
+  const buy = intent.buy ?? 0;
+  const sell = intent.sell ?? 0;
+  return {
+    items: rows,
+    // The per-side counts already apply every other filter (a listing is a buy or a sell),
+    // so the total needs no query of its own.
+    total: query.intent === "buy" ? buy : query.intent === "sell" ? sell : buy + sell,
+    page: query.page,
+    page_size: query.page_size,
+    facets: { intent: { buy, sell }, category, region, market_total: marketTotal },
   };
-  return result;
 }

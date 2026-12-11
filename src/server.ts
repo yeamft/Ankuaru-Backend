@@ -101,6 +101,7 @@ const app = createApp({
   slowRequestMs: config.slowRequestMs,
   trustProxy: config.trustProxy,
   corsOrigins: config.corsOrigins,
+  spaces: config.spaces,
 });
 if (!config.corsOrigins && config.environment === "production") {
   logger.warn("CORS_ORIGINS is not set: the API accepts browser requests from any website. Set it to the web app's origins.");

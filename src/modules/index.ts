@@ -14,6 +14,8 @@ import { createMarketplaceRoutes } from "./marketplace/index.js";
 import { createNotificationsRoutes } from "./notifications/index.js";
 import { createKycRoutes } from "./kyc/index.js";
 import { createTraceabilityRoutes } from "./traceability/index.js";
+import { createSpacesStore, createUploadsRoutes } from "./uploads/index.js";
+import type { SpacesConfig } from "../config/env.js";
 import {
   createChainAdminRoutes,
   createChainRoutes,
@@ -32,6 +34,8 @@ export type ModuleContext = {
   publicAppUrl?: string;
   /** Blockchain clients; null or missing when the chain is not configured. */
   chain?: ChainRuntime | null;
+  /** Where uploaded photos are stored; null or missing turns uploads off. */
+  spaces?: SpacesConfig | null;
 };
 
 export type ApiModule = { path: string; router: Router };
@@ -53,6 +57,10 @@ export function createApiModules(context: ModuleContext): ApiModule[] {
     { path: "/api/kyc", router: createKycRoutes(database, guards) },
     { path: "/api/content", router: createContentRoutes(database, guards) },
     { path: "/api", router: createContactRoutes(database, guards, context.auth) },
+    {
+      path: "/api",
+      router: createUploadsRoutes(guards, context.auth, context.spaces ? createSpacesStore(context.spaces) : null),
+    },
     { path: "/api/catalog", router: createCatalogRoutes(database, guards) },
     { path: "/api/admin/chain", router: createChainAdminRoutes(chain) },
     { path: "/api/admin", router: createAdminRoutes(database, guards, access) },

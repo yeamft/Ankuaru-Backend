@@ -116,6 +116,7 @@ export function describeLegacySync(result: LegacySyncResult): string {
     parts.push(
       `${result.listings.usersInserted} profiles and ${result.listings.listingsInserted} listings added, ` +
       `${result.listings.listingsUpdated} listings reopened/closed` +
+      (result.listings.repostsClosed ? `, ${result.listings.repostsClosed} reposts closed` : "") +
       (result.listings.skipped.length ? `, ${result.listings.skipped.length} offers skipped` : ""),
     );
   }

@@ -37,12 +37,46 @@ export type AppConfig = {
    * unset: any website is accepted, as before.
    */
   corsOrigins: string[] | null;
+  /** DigitalOcean Spaces for uploaded photos; null turns uploads off. */
+  spaces: SpacesConfig | null;
   /** Minutes between legacy-site syncs; 0 turns the sync off. */
   /** When the daily legacy sync runs (Ethiopian time); null turns it off. */
   legacySyncTime: { hour: number; minute: number } | null;
   /** The daily NBE USD → ETB rate sync; null when EXCHANGE_RATE_SYNC=off. */
   exchangeRateSync: { url?: string; side: ExchangeRateSide } | null;
 };
+
+export type SpacesConfig = {
+  /** e.g. https://fra1.digitaloceanspaces.com */
+  endpoint: string;
+  region: string;
+  bucket: string;
+  accessKey: string;
+  secretKey: string;
+  /** Public address files are served from (the Space's CDN or origin URL). */
+  publicUrl: string;
+};
+
+/** SPACES_*: all of endpoint, bucket, key and secret, or none (uploads off). */
+function spacesConfig(environment: NodeJS.ProcessEnv): SpacesConfig | null {
+  const endpoint = environment.SPACES_ENDPOINT?.trim().replace(/\/+$/, "");
+  const bucket = environment.SPACES_BUCKET?.trim();
+  const accessKey = environment.SPACES_KEY?.trim();
+  const secretKey = environment.SPACES_SECRET?.trim();
+  if (!endpoint && !bucket && !accessKey && !secretKey) return null;
+  if (!endpoint || !bucket || !accessKey || !secretKey) {
+    throw new Error("Set all of SPACES_ENDPOINT, SPACES_BUCKET, SPACES_KEY and SPACES_SECRET, or none of them");
+  }
+  let url: URL;
+  try {
+    url = new URL(endpoint);
+  } catch {
+    throw new Error("SPACES_ENDPOINT must be a URL like https://fra1.digitaloceanspaces.com");
+  }
+  const region = environment.SPACES_REGION?.trim() || url.hostname.split(".")[0] || "us-east-1";
+  const publicUrl = (environment.SPACES_PUBLIC_URL?.trim() || `${url.protocol}//${bucket}.${url.host}`).replace(/\/+$/, "");
+  return { endpoint, region, bucket, accessKey, secretKey, publicUrl };
+}
 
 export const EXCHANGE_RATE_SIDES = ["weighted_average", "buying", "selling"] as const;
 export type ExchangeRateSide = (typeof EXCHANGE_RATE_SIDES)[number];
@@ -147,6 +181,7 @@ export function loadConfig(environment = process.env): AppConfig {
     ...parsed.data,
     trustProxy: lenientNumber(environment.TRUST_PROXY, 0),
     corsOrigins: corsOrigins(environment.CORS_ORIGINS),
+    spaces: spacesConfig(environment),
     chain: loadChainConfig(environment),
     legacySyncTime: legacySyncTime(environment.LEGACY_SYNC_TIME),
     exchangeRateSync: environment.EXCHANGE_RATE_SYNC === "off"
