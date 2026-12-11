@@ -13,6 +13,7 @@ const selection = {
   listing_id: notifications.listingId,
   alert_id: notifications.alertId,
   resource_id: notifications.resourceId,
+  announcement_id: notifications.announcementId,
   read_at: notifications.readAt,
   created_at: notifications.createdAt,
 };
@@ -25,6 +26,7 @@ export type NotificationRecord = {
   listing_id: string | null;
   alert_id: string | null;
   resource_id: string | null;
+  announcement_id: string | null;
   read_at: Date | null;
   created_at: Date;
 };

@@ -201,3 +201,18 @@ export const contactMessages = pgTable("contact_messages", {
   check("contact_messages_status_check", sql`${table.status} in ('New', 'Handled')`),
   index("contact_messages_status_idx").on(table.status, table.createdAt),
 ]);
+
+/** Announcements staff post to traders; each is copied into its recipients' notifications. */
+export const announcements = pgTable("announcements", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  title: text("title").notNull(),
+  body: text("body").notNull(),
+  audience: text("audience").notNull().default("all"),
+  link: text("link"),
+  createdBy: text("created_by"),
+  recipients: integer("recipients").notNull().default(0),
+  createdAt: createdAt(),
+}, (table) => [
+  check("announcements_audience_check", sql`${table.audience} in ('all', 'buyers', 'sellers', 'verified')`),
+  index("announcements_created_idx").on(table.createdAt.desc()),
+]);

@@ -5,6 +5,7 @@ import { RealtimeHub } from "../infrastructure/realtime/index.js";
 import type { Authentication } from "./auth/index.js";
 import { createAccessControl, createGuards } from "./auth/index.js";
 import { createAdminRoutes } from "./admin/index.js";
+import { createAnnouncementRoutes } from "./announcements/index.js";
 import { createEventsRoutes } from "./events/index.js";
 import { createCatalogRoutes } from "./catalog/index.js";
 import { createContactRoutes } from "./contact/index.js";
@@ -57,6 +58,7 @@ export function createApiModules(context: ModuleContext): ApiModule[] {
     { path: "/api/kyc", router: createKycRoutes(database, guards) },
     { path: "/api/content", router: createContentRoutes(database, guards) },
     { path: "/api", router: createContactRoutes(database, guards, context.auth) },
+    { path: "/api", router: createAnnouncementRoutes(database, guards) },
     {
       path: "/api",
       router: createUploadsRoutes(guards, context.auth, context.spaces ? createSpacesStore(context.spaces) : null),

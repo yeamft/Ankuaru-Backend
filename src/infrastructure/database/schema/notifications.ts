@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { boolean, index, numeric, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { createdAt, updatedAt } from "./columns.js";
+import { announcements } from "./admin.js";
 import { accounts } from "./identity.js";
 import { listings } from "./marketplace.js";
 
@@ -45,6 +46,8 @@ export const notifications = pgTable("notifications", {
   lotId: uuid("lot_id"),
   /** The resource a resource_access notification is about. */
   resourceId: uuid("resource_id"),
+  /** The announcement an announcement notification copies. */
+  announcementId: uuid("announcement_id").references(() => announcements.id, { onDelete: "cascade" }),
   readAt: timestamp("read_at", { withTimezone: true }),
   createdAt: createdAt(),
 }, (table) => [index("notifications_account_idx").on(table.accountId, table.createdAt.desc(), table.id.desc())]);
