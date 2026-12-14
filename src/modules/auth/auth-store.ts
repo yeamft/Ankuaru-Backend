@@ -34,7 +34,7 @@ export type Registration = Pick<Account, "email" | "display_name" | "role"> & {
 export type ProfileUpdate = Partial<Pick<Account, "display_name" | "role" | "city">>;
 export type NewSession = { tokenHash: string; expiresAt: Date };
 export type Preferences = {
-  language: "en" | "am";
+  language: "en" | "am" | "om" | "ti";
   currency: "USD" | "ETB";
   notify_inquiries: boolean;
   notify_listing_updates: boolean;

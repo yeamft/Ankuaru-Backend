@@ -98,7 +98,7 @@ export const userPreferences = pgTable("user_preferences", {
   notifyMarketNews: boolean("notify_market_news").notNull().default(false),
   updatedAt: updatedAt(),
 }, (table) => [
-  check("user_preferences_language_check", sql`${table.language} in ('en', 'am')`),
+  check("user_preferences_language_check", sql`${table.language} in ('en', 'am', 'om', 'ti')`),
   check("user_preferences_currency_check", sql`${table.currency} in ('USD', 'ETB')`),
 ]);
 

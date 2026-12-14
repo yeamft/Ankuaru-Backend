@@ -28,7 +28,7 @@ export const phoneOtpConfirmBodySchema = recordObjectSchema(["phone", "phone_otp
 export const loginBodySchema = recordObjectSchema(["email", "password"]);
 export const profileBodySchema = recordObjectSchema(["display_name", "role", "city"]);
 export const preferencesBodySchema = z.object({
-  language: z.enum(["en", "am"]),
+  language: z.enum(["en", "am", "om", "ti"]),
   currency: z.enum(["USD", "ETB"]),
   notify_inquiries: z.boolean(),
   notify_listing_updates: z.boolean(),
