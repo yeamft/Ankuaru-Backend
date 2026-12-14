@@ -9,8 +9,10 @@ import { isUuid, parse } from "../../../shared/validation.js";
 import { listResources, toResource } from "./insights.service.js";
 
 /**
- * Restricted resources: everyone sees the title, provider and summary; the body
- * and link only reach traders whose access request an admin approved.
+ * No resource can be downloaded without asking: everyone sees the title,
+ * provider and summary (and, unless restricted, the description); the file
+ * link only reaches traders whose access request an admin approved. A
+ * restricted resource also keeps its description back until then.
  */
 
 export const ACCESS_STATUSES = ["Pending", "Approved", "Rejected"] as const;
@@ -38,37 +40,35 @@ type AccessStatus = (typeof ACCESS_STATUSES)[number];
  */
 export async function resourcesFor(database: Database, accountId: string | null) {
   const list = await listResources(database);
-  const restricted = list.filter((item) => item.access === "restricted").map((item) => item.id);
+  const ids = list.map((item) => item.id);
   const statuses = new Map<string, AccessStatus>();
-  if (accountId && restricted.length) {
+  if (accountId && ids.length) {
     const rows = await database
       .select({ resourceId: resourceAccessRequests.resourceId, status: resourceAccessRequests.status })
       .from(resourceAccessRequests)
-      .where(and(eq(resourceAccessRequests.accountId, accountId), inArray(resourceAccessRequests.resourceId, restricted)));
+      .where(and(eq(resourceAccessRequests.accountId, accountId), inArray(resourceAccessRequests.resourceId, ids)));
     for (const row of rows) statuses.set(row.resourceId, row.status as AccessStatus);
   }
   return list.map((item): Resource & { access_status: AccessStatus | null; locked: boolean } => {
     const status = statuses.get(item.id) ?? null;
-    const locked = item.access === "restricted" && status !== "Approved";
-    return { ...item, ...(locked ? { body: "", link: "" } : {}), access_status: status, locked };
+    const locked = status !== "Approved";
+    const hidden = locked ? { link: "", ...(item.access === "restricted" ? { body: "" } : {}) } : {};
+    return { ...item, ...hidden, access_status: status, locked };
   });
 }
 
 /**
- * Asks for access to a restricted, published resource. Asking again while a
+ * Asks for access to a published resource. Asking again while a
  * request is pending or approved changes nothing; after a rejection it reopens.
  */
 export async function requestAccess(database: Database, accountId: string, resourceId: string, body: unknown) {
   if (!isUuid(resourceId)) throw notFound();
   const { reason } = parse(requestSchema, body, "invalid_access_request");
   const [resource] = await database
-    .select({ access: resources.access, status: resources.status })
+    .select({ status: resources.status })
     .from(resources)
     .where(eq(resources.id, resourceId));
   if (!resource || resource.status !== "Published") throw notFound();
-  if (resource.access !== "restricted") {
-    throw new ApiError(409, "resource_open", "This resource is open to everyone; no request is needed.");
-  }
   const [row] = await database
     .insert(resourceAccessRequests)
     .values({ resourceId, accountId, reason })

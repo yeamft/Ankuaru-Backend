@@ -34,6 +34,7 @@ export const listingSelection = {
   price_amount: sql<number | null>`${listings.priceAmount}::double precision`,
   price_currency: listings.priceCurrency,
   available_from: sql<string | null>`${listings.availableFrom}::text`,
+  expires_at: sql<string | null>`${listings.expiresAt}::text`,
   description: listings.description,
   image_url: listings.imageUrl,
   region: listings.region,
@@ -48,7 +49,7 @@ export const listingSelection = {
   reviewed_at: listings.reviewedAt,
   featured: listings.featured,
   // The catalog's current name for the product; listings store its key.
-  product_name: sql<string | null>`(select cp.name from catalog_products cp where cp.id = "listings"."product_id" or (cp.category_id = "listings"."category" and cp.key = "listings"."product") limit 1)`,
+  product_name: sql<string | null>`(select cp.name from catalog_products cp where cp.id = "listings"."product_id" or (cp.category_id = "listings"."category" and (cp.key = "listings"."product" or lower(cp.name) = lower("listings"."product"))) limit 1)`,
   owner_name: sql<
     string | null
   >`(select coalesce(business_name, display_name) from traders where traders.id = ${listings.ownerId})`,
@@ -72,7 +73,8 @@ function optionalText(value: unknown, field: string, maxLength = 4000): string |
 
 /**
  * Where a verified trader's listing goes when submitted: straight to the market
- * if the marketplace setting autoPublishVerified is on, otherwise to staff review.
+ * unless staff turned listing approval on (marketplace setting
+ * autoPublishVerified set to false), in which case it waits for review.
  */
 async function submittedStatus(database: Database): Promise<"Active" | "Pending Review"> {
   const [row] = await database
@@ -80,8 +82,18 @@ async function submittedStatus(database: Database): Promise<"Active" | "Pending 
     .from(platformSettings)
     .where(eq(platformSettings.settingKey, "marketplace"));
   const settings = (row?.value ?? {}) as Record<string, unknown>;
-  return settings.autoPublishVerified === true ? "Active" : "Pending Review";
+  return settings.autoPublishVerified === false ? "Pending Review" : "Active";
 }
+
+/** Today in Addis Ababa as "2026-11-19", the calendar listings expire by. */
+function addisToday() {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Africa/Addis_Ababa", year: "numeric", month: "2-digit", day: "2-digit",
+  }).format(new Date());
+}
+
+/** The furthest ahead a listing may be set to expire. */
+const MAX_EXPIRY_DAYS = 365;
 
 function newListingId() {
   const id = `lst_${randomUUID().replaceAll("-", "")}`;
@@ -154,37 +166,20 @@ export async function listLiveListings(
 }
 
 /**
- * Counts one open of a listing's public detail page and tells the owner. The
- * owner's own visits are not counted. Each listing keeps one unread
- * "listing_viewed" notification that later views update, so the bell shows the
- * running total instead of one entry per view.
+ * Counts one open of a listing's public detail page and logs it for the owner's
+ * Activity page. The owner's own visits are not counted.
  */
 export async function recordListingView(
   database: Database,
-  listing: { id: string; owner_id: string; reference: string | null; product_name: string | null; product: string },
+  listing: { id: string; owner_id: string },
   viewerId: string | null,
 ) {
   if (viewerId && viewerId === listing.owner_id) return;
-  const name = listing.product_name ?? listing.product;
-  const title = `Your ${name} listing was viewed`;
   await database.execute(sql`
     with counted as (
-      update listings set views = views + 1 where id = ${listing.id}
-      returning owner_id, views
-    ), upserted as (
-      insert into notifications (account_id, kind, title, body, listing_id)
-      select owner_id, 'listing_viewed', ${title},
-        ${listing.reference ? `${listing.reference} · ` : ""} || views || case when views = 1 then ' view' else ' views' end,
-        ${listing.id}
-      from counted
-      on conflict (account_id, listing_id) where kind = 'listing_viewed' and read_at is null
-      do update set title = excluded.title, body = excluded.body, created_at = now()
-      returning id, account_id
+      update listings set views = views + 1 where id = ${listing.id} returning id
     )
-    select pg_notify('ankuaru_events', json_build_object(
-      'id', 'evt_' || id, 'event_type', 'notification.created',
-      'recipient_user_id', account_id, 'notification_id', id, 'occurred_at', now()
-    )::text) from upserted`);
+    insert into listing_views (listing_id, viewer_id) select id, ${viewerId} from counted`);
 }
 
 export async function findLiveListing(database: Database, listingId: string) {
@@ -258,6 +253,16 @@ function parseListingFields(body: Record<string, unknown>) {
   if (availableFrom !== null && !calendarDateSchema.safeParse(availableFrom).success) {
     invalidListing("available_from must be a YYYY-MM-DD date.");
   }
+  const expiresAt = optionalText(body.expires_at, "expires_at");
+  if (expiresAt !== null) {
+    if (!calendarDateSchema.safeParse(expiresAt).success) {
+      invalidListing("expires_at must be a YYYY-MM-DD date.");
+    }
+    const today = addisToday();
+    const latest = new Date(Date.parse(`${today}T00:00:00Z`) + MAX_EXPIRY_DAYS * 86_400_000).toISOString().slice(0, 10);
+    if (expiresAt < today) invalidListing("The expiration date cannot be in the past.");
+    if (expiresAt > latest) invalidListing(`The expiration date must be within ${MAX_EXPIRY_DAYS} days.`);
+  }
   return {
     intent,
     category,
@@ -266,6 +271,7 @@ function parseListingFields(body: Record<string, unknown>) {
     priceAmount: price === null || price === undefined ? null : String(price),
     priceCurrency: currencyResult.data,
     availableFrom,
+    expiresAt,
     description: optionalText(body.description, "description"),
     imageUrl: optionalText(body.image_url, "image_url"),
     region: optionalText(body.region, "region", 100),

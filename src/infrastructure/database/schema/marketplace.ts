@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  bigint,
   boolean,
   check,
   foreignKey,
@@ -48,6 +49,8 @@ export const listings = pgTable("listings", {
   /** Chosen by staff to lead the marketplace banner; only live listings show. */
   featured: boolean("featured").notNull().default(false),
   featuredAt: timestamp("featured_at", { withTimezone: true }),
+  /** The last day the listing shows on the market, chosen by its owner; null never expires. */
+  expiresAt: date("expires_at"),
 }, (table) => [
   check("listings_intent_check", sql`${table.intent} in ('buy', 'sell')`),
   index("listings_owner_idx").on(table.ownerId, table.createdAt),
@@ -55,6 +58,15 @@ export const listings = pgTable("listings", {
   uniqueIndex("listings_source_reference_idx").on(table.source, table.sourceReference).where(sql`${table.sourceReference} is not null`),
   index("listings_product_idx").on(table.productId),
 ]);
+
+/** One open of a listing's public page, for its owner's activity log. */
+export const listingViews = pgTable("listing_views", {
+  id: bigint("id", { mode: "number" }).primaryKey().generatedAlwaysAsIdentity(),
+  listingId: text("listing_id").notNull().references(() => listings.id, { onDelete: "cascade" }),
+  /** The signed-in viewer, or null for a visitor. */
+  viewerId: text("viewer_id"),
+  createdAt: createdAt(),
+}, (table) => [index("listing_views_listing_idx").on(table.listingId, table.createdAt)]);
 
 export const inquiries = pgTable("inquiries", {
   id: uuid("id").primaryKey().defaultRandom(),

@@ -114,9 +114,9 @@ export async function createComment(database: Database, postId: string, commente
   if (input.website) throw new ApiError(400, "invalid_comment", "The comment could not be posted.");
 
   const guest = commenter.kind === "guest";
-  const name = guest && !input.anonymous ? input.name?.trim() ?? "" : "";
-  if (guest && !input.anonymous && name.length < 2) {
-    throw new ApiError(400, "invalid_comment", "Enter your name, or choose to post anonymously.");
+  // Visitors who are not signed in may only comment anonymously; a name needs an account.
+  if (guest && (!input.anonymous || input.name?.trim())) {
+    throw new ApiError(403, "sign_in_to_name", "Sign in to comment under your name, or post anonymously.");
   }
 
   const recentBy: SQL = guest
@@ -136,8 +136,8 @@ export async function createComment(database: Database, postId: string, commente
       ? {
           postId,
           body: input.body,
-          anonymous: input.anonymous,
-          guestName: name || null,
+          anonymous: true,
+          guestName: null,
           guestKeyHash: keyHash(commenter.key),
           ipHash: ipHash(commenter.ip),
         }

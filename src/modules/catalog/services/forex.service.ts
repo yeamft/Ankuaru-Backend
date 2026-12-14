@@ -20,6 +20,13 @@ const snapshotSchema = z.object({
   updatedAt: z.string().datetime({ offset: true }).nullish(),
 });
 
+/** The feed's source label, as posted ("#Ankuaru", "# Ankuaru"), cleaned for display. */
+export function cleanForexSource(value: string | null | undefined) {
+  const name = (value ?? "").replace(/^[#\s]+/, "").replace(/\s+/g, " ").trim();
+  if (!name || /^ankuaru$/i.test(name)) return "Ankuaru";
+  return name.slice(0, 120);
+}
+
 export function parseBankForex(value: unknown) {
   const rows = z.array(snapshotSchema).parse(Array.isArray(value) ? value :
     value && typeof value === "object" && "data" in value ? value.data : value);
@@ -27,7 +34,7 @@ export function parseBankForex(value: unknown) {
     sourceId: row.id,
     effectiveAt: new Date(row.createdAt),
     sourceUpdatedAt: new Date(row.updatedAt ?? row.createdAt),
-    source: row.source?.trim() || "ANKUARU",
+    source: cleanForexSource(row.source),
     rates: Object.entries(row.body)
       .filter(([bank]) => bank.trim() && bank.toLowerCase() !== "average")
       .map(([bank, rates]) => ({ bank, buying: rates.buyPrice, selling: rates.sellPrice }))
@@ -73,7 +80,7 @@ export async function latestBankForex(database: Database) {
   return {
     base_currency: "USD",
     quote_currency: "ETB",
-    snapshot: snapshot ?? null,
+    snapshot: snapshot ? { ...snapshot, source: cleanForexSource(snapshot.source) } : null,
     previous: previous ? { effective_at: previous.effective_at, rates: previous.rates } : null,
     official: official
       ? { source: "National Bank of Ethiopia", rate: Number(official.rate), effective_at: official.effective_at }
@@ -95,6 +102,7 @@ export async function bankForexHistory(database: Database, days: number | null) 
   const since = days === null ? null : new Date(Date.now() - days * 86_400_000);
   const rows = await database.select({
     effective_at: bankForexSnapshots.effectiveAt,
+    source: bankForexSnapshots.source,
     rates: bankForexSnapshots.rates,
   }).from(bankForexSnapshots)
     .where(since ? gte(bankForexSnapshots.effectiveAt, since) : undefined)
@@ -105,6 +113,8 @@ export async function bankForexHistory(database: Database, days: number | null) 
   return {
     base_currency: "USD",
     quote_currency: "ETB",
-    days: [...byDay].map(([date, row]) => ({ date, effective_at: row.effective_at, rates: row.rates })),
+    days: [...byDay].map(([date, row]) => ({
+      date, effective_at: row.effective_at, source: cleanForexSource(row.source), rates: row.rates,
+    })),
   };
 }

@@ -76,7 +76,9 @@ function listingValues(offer: LegacyOffer, owner: LegacyUser) {
     reference: `LEG-${id.slice(-12).toUpperCase()}`,
     intent: offer.offer_type,
     category: offer.categoryId,
-    product: offer.product_name,
+    // The old site names products "Export Coffee / ኤክስፖርት ቡና"; keep the English
+    // name, which the catalog (and so each reader's language) matches.
+    product: offer.product_name.split(" / ")[0]!.trim() || offer.product_name,
     status: isLiveAtSource ? "Active" : "Closed",
     createdAt: new Date(offer.createdAt),
     quantity,

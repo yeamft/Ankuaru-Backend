@@ -12,8 +12,11 @@ export type ListingStatus = (typeof LISTING_STATUSES)[number];
 /** Listings buyers can see and contact. */
 export const LIVE_LISTING_STATUSES: readonly string[] = ["Active", "Closing Soon"];
 
-/** `listings.status` is live; for queries whose `listings` table has no alias. */
-export const isLiveListing = sql`${listings.status} in ('Active', 'Closing Soon')`;
+/**
+ * `listings.status` is live and its owner's expiry date (Addis Ababa calendar
+ * day) has not passed; for queries whose `listings` table has no alias.
+ */
+export const isLiveListing = sql`(${listings.status} in ('Active', 'Closing Soon') and (${listings.expiresAt} is null or ${listings.expiresAt} >= (now() at time zone 'Africa/Addis_Ababa')::date))`;
 
 export type Inquiry = {
   id: string;

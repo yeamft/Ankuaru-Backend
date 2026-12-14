@@ -1,13 +1,13 @@
 import { and, countDistinct, desc, eq, max, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Database } from "../../../infrastructure/database/db.js";
-import { inquiries, inquiryEvents, listings, notifications, traders } from "../../../infrastructure/database/schema.js";
+import { inquiries, inquiryEvents, listings, listingViews, notifications, traders } from "../../../infrastructure/database/schema.js";
 import { listingSelection } from "./listings.service.js";
 
 /**
  * What happened around a trader's own listings and conversations, for their
- * Activity page: inquiry status changes, and other traders' alerts their
- * listings matched. Each list is the newest few, never the whole history.
+ * Activity page: inquiry status changes, other traders' alerts their listings
+ * matched, and views of their listings. Each list is the newest few, never the whole history.
  */
 
 const LIMIT = 100;
@@ -69,10 +69,37 @@ async function alertMatches(database: Database, accountId: string) {
     .limit(LIMIT);
 }
 
+/**
+ * Views of the trader's listings, one entry per listing and Addis Ababa day:
+ * how many opens, how many of them by signed-in traders, and when last.
+ */
+async function listingViewLog(database: Database, accountId: string) {
+  const day = sql<string>`((${listingViews.createdAt} at time zone 'Africa/Addis_Ababa')::date)::text`;
+  const at = max(listingViews.createdAt);
+  return database
+    .select({
+      listing_id: listings.id,
+      listing_reference: listings.reference,
+      product: sql<string>`coalesce(${listingSelection.product_name}, ${listings.product})`,
+      intent: listings.intent,
+      day,
+      views: sql<number>`count(*)::int`,
+      traders: countDistinct(listingViews.viewerId),
+      last_at: at,
+    })
+    .from(listingViews)
+    .innerJoin(listings, eq(listings.id, listingViews.listingId))
+    .where(eq(listings.ownerId, accountId))
+    .groupBy(listings.id, listings.reference, listings.product, listings.intent, day)
+    .orderBy(desc(at))
+    .limit(LIMIT);
+}
+
 export async function traderActivity(database: Database, accountId: string) {
-  const [inquiry_updates, alert_matches] = await Promise.all([
+  const [inquiry_updates, alert_matches, listing_views] = await Promise.all([
     inquiryUpdates(database, accountId),
     alertMatches(database, accountId),
+    listingViewLog(database, accountId),
   ]);
-  return { inquiry_updates, alert_matches };
+  return { inquiry_updates, alert_matches, listing_views };
 }
