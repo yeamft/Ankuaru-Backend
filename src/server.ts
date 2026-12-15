@@ -2,6 +2,7 @@ import "dotenv/config";
 import { createApp } from "./app.js";
 import { loadConfig } from "./config/env.js";
 import { createDatabase, createPool, migrate, warmPool } from "./infrastructure/database/index.js";
+import { configureMail } from "./infrastructure/mail/index.js";
 import { RealtimeHub, listenForEvents } from "./infrastructure/realtime/index.js";
 import { Authentication, PostgresAuthStore } from "./modules/auth/index.js";
 import { DEFAULT_EXCHANGE_RATE_URL, startExchangeRateSync } from "./modules/catalog/exchange-rate-sync.js";
@@ -12,6 +13,8 @@ import { notificationEventHandler } from "./modules/notifications/index.js";
 import { errorMessage, logger } from "./shared/logger.js";
 
 const config = loadConfig();
+configureMail(config.mail, config.publicAppUrl);
+if (!config.mail) logger.warn("Email is off: approved resources are not emailed (set SMTP_HOST and MAIL_FROM)");
 const pool = createPool(config.databaseUrl, config.databasePoolSize, {
   connectTimeoutMs: config.databaseConnectTimeoutMs,
   statementTimeoutMs: config.databaseStatementTimeoutMs,

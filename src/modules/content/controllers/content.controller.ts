@@ -165,6 +165,23 @@ export function createContentController(database: Database, guards: Guards) {
       response.json(await access.myAccessRequests(database, userId));
     },
 
+    /** Where the trader's approved resources would be emailed, to fill in the request form. */
+    async myResourceEmail(request: Request, response: Response) {
+      const { userId } = await guards.requireSession(request, response);
+      response.set("Cache-Control", "private, no-store");
+      response.json(await access.myResourceEmail(database, userId));
+    },
+
+    async resendResourceEmail(request: Request<{ id: string }>, response: Response) {
+      const { adminId } = await guards.requirePermission(request, response, "content.manage");
+      response.json(await access.resendAccessEmail(database, adminId, request.params.id, request.body ?? {}));
+    },
+
+    async revokeResourceAccess(request: Request<{ id: string }>, response: Response) {
+      const { adminId } = await guards.requirePermission(request, response, "content.manage");
+      response.json(await access.revokeAccess(database, adminId, request.params.id, request.body ?? {}));
+    },
+
     async resourceRequests(request: Request, response: Response) {
       await guards.requirePermission(request, response, "content.manage");
       response.json(await access.accessRequestQueue(database, request.query.status));

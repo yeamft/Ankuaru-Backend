@@ -39,6 +39,8 @@ export type AppConfig = {
   corsOrigins: string[] | null;
   /** DigitalOcean Spaces for uploaded photos; null turns uploads off. */
   spaces: SpacesConfig | null;
+  /** SMTP for outgoing email (SMTP_*); null leaves email off. */
+  mail: MailConfig | null;
   /** Minutes between legacy-site syncs; 0 turns the sync off. */
   /** When the daily legacy sync runs (Ethiopian time); null turns it off. */
   legacySyncTime: { hour: number; minute: number } | null;
@@ -56,6 +58,32 @@ export type SpacesConfig = {
   /** Public address files are served from (the Space's CDN or origin URL). */
   publicUrl: string;
 };
+
+export type MailConfig = {
+  host: string;
+  port: number;
+  /** TLS from the start (port 465); otherwise STARTTLS when the server offers it. */
+  secure: boolean;
+  user?: string;
+  password?: string;
+  /** The sender, e.g. "Ankuaru <no-reply@ankuaru.com>". */
+  from: string;
+};
+
+/** SMTP_HOST and MAIL_FROM turn email on; SMTP_PORT, SMTP_USER and SMTP_PASSWORD are optional. */
+function mailConfig(environment: NodeJS.ProcessEnv): MailConfig | null {
+  const host = environment.SMTP_HOST?.trim();
+  const from = environment.MAIL_FROM?.trim();
+  if (!host && !from) return null;
+  if (!host || !from) throw new Error("Set both SMTP_HOST and MAIL_FROM, or neither");
+  const port = Number(environment.SMTP_PORT?.trim() || 587);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("SMTP_PORT must be a port number like 587");
+  const user = environment.SMTP_USER?.trim();
+  const password = environment.SMTP_PASSWORD;
+  if (Boolean(user) !== Boolean(password)) throw new Error("Set both SMTP_USER and SMTP_PASSWORD, or neither");
+  const secure = environment.SMTP_SECURE ? environment.SMTP_SECURE === "true" : port === 465;
+  return { host, port, secure, from, ...(user && password ? { user, password } : {}) };
+}
 
 /** SPACES_*: all of endpoint, bucket, key and secret, or none (uploads off). */
 function spacesConfig(environment: NodeJS.ProcessEnv): SpacesConfig | null {
@@ -182,6 +210,7 @@ export function loadConfig(environment = process.env): AppConfig {
     trustProxy: lenientNumber(environment.TRUST_PROXY, 0),
     corsOrigins: corsOrigins(environment.CORS_ORIGINS),
     spaces: spacesConfig(environment),
+    mail: mailConfig(environment),
     chain: loadChainConfig(environment),
     legacySyncTime: legacySyncTime(environment.LEGACY_SYNC_TIME),
     exchangeRateSync: environment.EXCHANGE_RATE_SYNC === "off"

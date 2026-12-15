@@ -175,10 +175,16 @@ export const resourceAccessRequests = pgTable("resource_access_requests", {
   decisionNote: text("decision_note"),
   decidedBy: text("decided_by"),
   decidedAt: timestamp("decided_at", { withTimezone: true }),
+  /** Where the resource is emailed once approved (migration 045). */
+  deliveryEmail: text("delivery_email"),
+  /** When the approval email last went out; null while unsent. */
+  emailedAt: timestamp("emailed_at", { withTimezone: true }),
+  /** Why the last attempt to email it failed. */
+  emailError: text("email_error"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (table) => [
-  check("resource_access_requests_status_check", sql`${table.status} in ('Pending', 'Approved', 'Rejected')`),
+  check("resource_access_requests_status_check", sql`${table.status} in ('Pending', 'Approved', 'Rejected', 'Revoked')`),
   index("resource_access_requests_status_idx").on(table.status, table.createdAt),
 ]);
 

@@ -24,6 +24,7 @@ export function createContentRoutes(database: Database, guards: Guards): Router 
   router.get("/resources", controller.publicResources);
   router.post("/resources/:id/access-requests", controller.requestResourceAccess);
   router.get("/my-resource-requests", controller.myResourceRequests);
+  router.get("/my-resource-email", controller.myResourceEmail);
   router.get("/admin/posts", controller.posts);
   router.post("/admin/posts", controller.createPost);
   router.put("/admin/posts/:id", controller.updatePost);
@@ -38,6 +39,8 @@ export function createContentRoutes(database: Database, guards: Guards): Router 
   router.delete("/admin/resources/:id", controller.deleteResource);
   router.get("/admin/resource-requests", controller.resourceRequests);
   router.post("/admin/resource-requests/:id/decision", controller.decideResourceRequest);
+  router.post("/admin/resource-requests/:id/resend", controller.resendResourceEmail);
+  router.post("/admin/resource-requests/:id/revoke", controller.revokeResourceAccess);
 
   return router;
 }

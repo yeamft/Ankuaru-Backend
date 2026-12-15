@@ -8,6 +8,8 @@ export const traders = pgTable("traders", {
   businessName: text("business_name"),
   phone: text("phone").unique(),
   city: text("city"),
+  /** Where approved resources are emailed when the account has no email (migration 045). */
+  contactEmail: text("contact_email"),
   phoneVerified: boolean("phone_verified").notNull().default(false),
   verificationTier: text("verification_tier").notNull().default("registered"),
   role: text("role").notNull().default("both"),
@@ -18,6 +20,7 @@ export const traders = pgTable("traders", {
 }, (table) => [
   check("traders_role_check", sql`${table.role} in ('buyer', 'seller', 'both')`),
   check("traders_status_check", sql`${table.status} in ('Active', 'Pending', 'Suspended')`),
+  check("traders_contact_email_check", sql`${table.contactEmail} = lower(btrim(${table.contactEmail}))`),
   check("traders_verification_tier_check", sql`${table.verificationTier} in ('registered', 'individual', 'business')`),
 ]);
 
