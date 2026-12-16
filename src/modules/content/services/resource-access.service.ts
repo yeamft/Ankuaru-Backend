@@ -214,30 +214,95 @@ async function notifyTrader(
     )::text) from inserted`);
 }
 
+const URL_PATTERN = /https?:\/\/[^\s<>"]+/g;
+
+/** A readable name for a file link: its last path part, decoded, without an upload timestamp. */
+function fileName(url: string) {
+  try {
+    const last = decodeURIComponent(new URL(url).pathname.split("/").pop() ?? "");
+    const name = last.replace(/^\d{10,}-/, "").replace(/_/g, " ").trim();
+    return name || "Open link";
+  } catch {
+    return "Open link";
+  }
+}
+
+/**
+ * The resource's text as email blocks: paragraphs split on blank lines, and a
+ * paragraph that is only a link (optionally after a ":" label) becomes a file.
+ */
+function contentBlocks(text: string) {
+  return text
+    .split(/\n\s*\n/)
+    .map((block) => block.trim())
+    .filter(Boolean)
+    .map((block) => {
+      const urls = block.match(URL_PATTERN) ?? [];
+      const rest = block.replace(URL_PATTERN, "").replace(/[:\s]/g, "");
+      return urls.length === 1 && rest === "" ? { kind: "file" as const, url: urls[0]! } : { kind: "text" as const, text: block };
+    });
+}
+
 /** The approved resource, written as an email. */
-function accessEmail(resource: { id: string; title: string; summary: string; link: string; provider: string | null }, note: string | null) {
+function accessEmail(
+  resource: { id: string; title: string; summary: string; body: string; link: string; provider: string | null },
+  note: string | null,
+) {
   const page = `${appUrl()}/resources/${resource.id}`;
-  const lines = [
+  const blocks = contentBlocks(resource.body.trim() || resource.summary);
+  const linkInBody = blocks.some((block) => block.kind === "file" && block.url === resource.link);
+  if (resource.link && !linkInBody) blocks.push({ kind: "file", url: resource.link });
+
+  const text = [
     `Your request for "${resource.title}" was approved.`,
     resource.provider ? `Provided by ${resource.provider}.` : "",
-    "",
-    resource.summary,
-    "",
-    resource.link ? `Open or download it: ${resource.link}` : "",
+    ...blocks.map((block) => (block.kind === "file" ? `Download ${fileName(block.url)}:\n${block.url}` : block.text)),
     `View it on Ankuaru: ${page}`,
-    note ? `\nNote from the team: ${note}` : "",
-  ].filter((line, index, all) => line !== "" || all[index - 1] !== "");
-  const link = (href: string, label: string) =>
-    `<a href="${escapeHtml(href)}" style="color:#d7371d;font-weight:600">${escapeHtml(label)}</a>`;
-  const html = `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#26160e;max-width:560px">
-<p>Your request for <strong>${escapeHtml(resource.title)}</strong> was approved.</p>
-${resource.provider ? `<p style="color:#6b5a4d">Provided by ${escapeHtml(resource.provider)}</p>` : ""}
-<p>${escapeHtml(resource.summary)}</p>
-${resource.link ? `<p>${link(resource.link, "Open or download the resource")}</p>` : ""}
-<p>${link(page, "View it on Ankuaru")}</p>
-${note ? `<p style="border-left:3px solid #d7371d;padding-left:10px">${escapeHtml(note)}</p>` : ""}
-</div>`;
-  return { subject: `Access granted: ${resource.title}`, text: lines.join("\n"), html };
+    note ? `Note from the team: ${note}` : "",
+  ].filter(Boolean).join("\n\n");
+
+  const brand = "#d7371d";
+  const muted = "#6b5a4d";
+  const linkify = (value: string) =>
+    escapeHtml(value)
+      .replace(/https?:\/\/[^\s<>"]+/g, (url) => `<a href="${url}" style="color:${brand};word-break:break-all">${url}</a>`)
+      .replace(/\n/g, "<br>");
+  const fileRow = (url: string) => `
+<tr><td style="padding:6px 0">
+  <a href="${escapeHtml(url)}" style="display:block;padding:12px 14px;border:1px solid #ead9cc;border-radius:8px;background:#fdf7f2;color:#26160e;text-decoration:none">
+    <span style="display:block;font-size:12px;color:${muted};text-transform:uppercase;letter-spacing:.04em">Download file</span>
+    <span style="display:block;font-weight:600;color:${brand}">${escapeHtml(fileName(url))}</span>
+  </a>
+</td></tr>`;
+  const textRow = (value: string) =>
+    `<tr><td style="padding:6px 0;font-size:15px;line-height:1.6;color:#26160e">${linkify(value)}</td></tr>`;
+
+  const html = `<!DOCTYPE html>
+<html><body style="margin:0;padding:0;background:#f4eee9">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4eee9;padding:24px 12px">
+<tr><td align="center">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border-radius:12px;overflow:hidden;font-family:Arial,'Noto Sans Ethiopic','Nyala',sans-serif">
+  <tr><td style="background:${brand};padding:18px 24px;color:#ffffff;font-size:18px;font-weight:700">Ankuaru</td></tr>
+  <tr><td style="padding:24px 24px 8px">
+    <p style="margin:0 0 6px;font-size:13px;color:#2e7d32;font-weight:700;text-transform:uppercase;letter-spacing:.04em">Access granted</p>
+    <h1 style="margin:0;font-size:20px;line-height:1.4;color:#26160e">${escapeHtml(resource.title)}</h1>
+    ${resource.provider ? `<p style="margin:6px 0 0;font-size:14px;color:${muted}">Provided by ${escapeHtml(resource.provider)}</p>` : ""}
+  </td></tr>
+  <tr><td style="padding:8px 24px">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+      ${blocks.map((block) => (block.kind === "file" ? fileRow(block.url) : textRow(block.text))).join("")}
+    </table>
+  </td></tr>
+  ${note ? `<tr><td style="padding:8px 24px"><div style="border-left:3px solid ${brand};background:#fdf7f2;padding:10px 12px;font-size:14px;color:#26160e"><strong>Note from the team</strong><br>${linkify(note)}</div></td></tr>` : ""}
+  <tr><td style="padding:16px 24px 28px" align="left">
+    <a href="${escapeHtml(page)}" style="display:inline-block;background:${brand};color:#ffffff;text-decoration:none;font-weight:700;padding:12px 22px;border-radius:8px">View it on Ankuaru</a>
+  </td></tr>
+  <tr><td style="padding:14px 24px;border-top:1px solid #f0e6de;font-size:12px;color:${muted}">You are receiving this because you requested access to this resource on Ankuaru.</td></tr>
+</table>
+</td></tr>
+</table>
+</body></html>`;
+  return { subject: `Access granted: ${resource.title}`, text, html };
 }
 
 /**
@@ -252,6 +317,7 @@ async function deliverResource(database: Database, requestId: string, note: stri
       id: resources.id,
       title: resources.title,
       summary: resources.summary,
+      body: resources.body,
       link: resources.link,
       provider: resources.provider,
     })
