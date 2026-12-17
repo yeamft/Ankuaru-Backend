@@ -354,7 +354,8 @@ export async function updateOwnerListing(
   if (!EDITABLE_STATUSES.includes(current.status)) {
     throw new ApiError(409, "listing_not_editable", "Closed listings cannot be edited.");
   }
-  const fields = parseListingFields({ ...body, intent: current.intent });
+  // The owner may switch the side too; their account role still has to allow it.
+  const fields = parseListingFields({ ...body, intent: body.intent ?? current.intent });
   const owner = await findOwner(database, ownerId);
   assertRoleAllows(owner.role, fields.intent);
   // A retired product stays on the listing; a change must pick an active one.

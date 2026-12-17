@@ -1,3 +1,4 @@
+import path from "node:path";
 import { z } from "zod";
 import { loadChainConfig, type ChainConfig } from "../modules/chain/config.js";
 
@@ -39,6 +40,11 @@ export type AppConfig = {
   corsOrigins: string[] | null;
   /** DigitalOcean Spaces for uploaded photos; null turns uploads off. */
   spaces: SpacesConfig | null;
+  /**
+   * LOCAL_UPLOADS_DIR: a folder for uploaded photos when Spaces is not set, for
+   * local development only. Null when unset, or when Spaces is configured.
+   */
+  localUploadsDir: string | null;
   /** SMTP for outgoing email (SMTP_*); null leaves email off. */
   mail: MailConfig | null;
   /** Minutes between legacy-site syncs; 0 turns the sync off. */
@@ -83,6 +89,16 @@ function mailConfig(environment: NodeJS.ProcessEnv): MailConfig | null {
   if (Boolean(user) !== Boolean(password)) throw new Error("Set both SMTP_USER and SMTP_PASSWORD, or neither");
   const secure = environment.SMTP_SECURE ? environment.SMTP_SECURE === "true" : port === 465;
   return { host, port, secure, from, ...(user && password ? { user, password } : {}) };
+}
+
+/** LOCAL_UPLOADS_DIR, as an absolute path; refused in production, ignored when Spaces is set. */
+function localUploadsDir(environment: NodeJS.ProcessEnv, spaces: SpacesConfig | null): string | null {
+  const dir = environment.LOCAL_UPLOADS_DIR?.trim();
+  if (!dir || spaces) return null;
+  if (environment.NODE_ENV === "production") {
+    throw new Error("LOCAL_UPLOADS_DIR is for local development only; set SPACES_* in production");
+  }
+  return path.resolve(dir);
 }
 
 /** SPACES_*: all of endpoint, bucket, key and secret, or none (uploads off). */
@@ -205,11 +221,13 @@ export function loadConfig(environment = process.env): AppConfig {
     throw new Error(issue?.message.includes("required") ? issue.message : `${environmentKey} must be a positive integer`);
   }
   const side = EXCHANGE_RATE_SIDES.find((choice) => choice === environment.EXCHANGE_RATE_SIDE);
+  const spaces = spacesConfig(environment);
   return {
     ...parsed.data,
     trustProxy: lenientNumber(environment.TRUST_PROXY, 0),
     corsOrigins: corsOrigins(environment.CORS_ORIGINS),
-    spaces: spacesConfig(environment),
+    spaces,
+    localUploadsDir: localUploadsDir(environment, spaces),
     mail: mailConfig(environment),
     chain: loadChainConfig(environment),
     legacySyncTime: legacySyncTime(environment.LEGACY_SYNC_TIME),

@@ -105,7 +105,9 @@ const app = createApp({
   trustProxy: config.trustProxy,
   corsOrigins: config.corsOrigins,
   spaces: config.spaces,
+  localUploadsDir: config.localUploadsDir,
 });
+if (config.localUploadsDir) logger.info("Photo uploads are saved on this machine", { dir: config.localUploadsDir });
 if (!config.corsOrigins && config.environment === "production") {
   logger.warn("CORS_ORIGINS is not set: the API accepts browser requests from any website. Set it to the web app's origins.");
 }

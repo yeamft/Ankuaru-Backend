@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
 import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import type { SpacesConfig } from "../../../config/env.js";
 import { ApiError } from "../../../shared/errors.js";
@@ -27,8 +29,41 @@ export function sniffImage(bytes: Buffer): ImageType | null {
 
 export type ImageStore = {
   /** Stores a listing photo and returns its public URL. */
-  saveListingImage(bytes: Buffer, ownerId: string): Promise<{ url: string }>;
+  saveListingImage(bytes: Buffer, ownerId: string, baseUrl: string): Promise<{ url: string }>;
 };
+
+/** Where the local store's files are served, under the API so the web app's /api proxy reaches them. */
+export const LOCAL_FILES_PATH = "/uploads/files";
+
+/** A photo's place under listings/<year>/<month>/, with a random name. */
+function listingImageKey(extension: string) {
+  const now = new Date();
+  const month = String(now.getUTCMonth() + 1).padStart(2, "0");
+  return `listings/${now.getUTCFullYear()}/${month}/${randomUUID()}.${extension}`;
+}
+
+/**
+ * Saves photos to a folder on this machine and serves them from the API, for
+ * local development without a Space. `baseUrl` is the address the browser
+ * reached the API at, e.g. http://localhost:8080/api.
+ */
+export function createLocalStore(dir: string): ImageStore {
+  return {
+    async saveListingImage(bytes, _ownerId, baseUrl) {
+      const type = sniffImage(bytes);
+      if (!type) throw new ApiError(415, "unsupported_image", "Upload a JPEG, PNG or WebP photo.");
+      const key = listingImageKey(type.extension);
+      try {
+        const file = path.join(dir, key);
+        await mkdir(path.dirname(file), { recursive: true });
+        await writeFile(file, bytes);
+      } catch {
+        throw new ApiError(502, "upload_failed", "The photo could not be saved. Try again in a moment.");
+      }
+      return { url: `${baseUrl}${LOCAL_FILES_PATH}/${key}` };
+    },
+  };
+}
 
 /** Saves photos to a DigitalOcean Space, publicly readable, under listings/<year>/<month>/. */
 export function createSpacesStore(config: SpacesConfig): ImageStore {
@@ -43,9 +78,7 @@ export function createSpacesStore(config: SpacesConfig): ImageStore {
     async saveListingImage(bytes, ownerId) {
       const type = sniffImage(bytes);
       if (!type) throw new ApiError(415, "unsupported_image", "Upload a JPEG, PNG or WebP photo.");
-      const now = new Date();
-      const month = String(now.getUTCMonth() + 1).padStart(2, "0");
-      const key = `listings/${now.getUTCFullYear()}/${month}/${randomUUID()}.${type.extension}`;
+      const key = listingImageKey(type.extension);
       try {
         await client.send(new PutObjectCommand({
           Bucket: config.bucket,

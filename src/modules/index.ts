@@ -15,7 +15,7 @@ import { createMarketplaceRoutes } from "./marketplace/index.js";
 import { createNotificationsRoutes } from "./notifications/index.js";
 import { createKycRoutes } from "./kyc/index.js";
 import { createTraceabilityRoutes } from "./traceability/index.js";
-import { createSpacesStore, createUploadsRoutes } from "./uploads/index.js";
+import { createLocalStore, createSpacesStore, createUploadsRoutes } from "./uploads/index.js";
 import type { SpacesConfig } from "../config/env.js";
 import {
   createChainAdminRoutes,
@@ -37,6 +37,8 @@ export type ModuleContext = {
   chain?: ChainRuntime | null;
   /** Where uploaded photos are stored; null or missing turns uploads off. */
   spaces?: SpacesConfig | null;
+  /** A local folder for photos when Spaces is not set (development only). */
+  localUploadsDir?: string | null;
 };
 
 export type ApiModule = { path: string; router: Router };
@@ -61,7 +63,16 @@ export function createApiModules(context: ModuleContext): ApiModule[] {
     { path: "/api", router: createAnnouncementRoutes(database, guards) },
     {
       path: "/api",
-      router: createUploadsRoutes(guards, context.auth, context.spaces ? createSpacesStore(context.spaces) : null),
+      router: createUploadsRoutes(
+        guards,
+        context.auth,
+        context.spaces
+          ? createSpacesStore(context.spaces)
+          : context.localUploadsDir
+            ? createLocalStore(context.localUploadsDir)
+            : null,
+        context.spaces ? null : (context.localUploadsDir ?? null),
+      ),
     },
     { path: "/api/catalog", router: createCatalogRoutes(database, guards) },
     { path: "/api/admin/chain", router: createChainAdminRoutes(chain) },
